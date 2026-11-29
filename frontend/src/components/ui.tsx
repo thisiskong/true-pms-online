@@ -81,13 +81,13 @@ export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?
   return <span className={cx("inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium", tones[tone])}>{children}</span>;
 }
 
-// Loading icon: an 8x6 pixel runner, four frames shown in turn by CSS (.pixel-run-f* in index.css). "X" = filled pixel.
-// Frames: stride, landing (body dips a pixel), passing, push-off.
+// Loading icon: a 10x8 pixel figure doing a barbell squat, four frames shown in turn by CSS (.pixel-run-f* in
+// index.css). "X" = filled pixel. Frames: stand, half, low (thighs flat), half.
 const RUN_FRAMES = [
-  ["....XX..", "..XXXX..", "...XX...", "..X..X..", ".X....X.", "X......X"],
-  ["........", "....XX..", "..XXXX..", "...XX...", "..XX.X..", "..X..X.."],
-  ["....XX..", "...XXXX.", "...XX...", "...XX...", "...X.X..", "...X..X."],
-  ["....XX..", "..XXXX..", "...XX...", "...X.XX.", "..X.....", ".X......"],
+  ["....XX....", "X...XX...X", "XXXXXXXXXX", "X..XXXX..X", "....XX....", "....XX....", "...X..X...", "...X..X..."],
+  ["..........", "....XX....", "X...XX...X", "XXXXXXXXXX", "X..XXXX..X", "....XX....", "...X..X...", "..X....X.."],
+  ["..........", "..........", "....XX....", "X...XX...X", "XXXXXXXXXX", "X..XXXX..X", "..XXXXXX..", "..X....X.."],
+  ["..........", "....XX....", "X...XX...X", "XXXXXXXXXX", "X..XXXX..X", "....XX....", "...X..X...", "..X....X.."],
 ];
 const RUN_RECTS = RUN_FRAMES.map((rows) =>
   rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === "X" ? [[x, y]] : []))),
@@ -95,7 +95,7 @@ const RUN_RECTS = RUN_FRAMES.map((rows) =>
 
 export function Spinner({ className }: { className?: string }) {
   return (
-    <svg className={cx("pixel-run size-4 text-zinc-500", className)} viewBox="0 0 8 6" shapeRendering="crispEdges"
+    <svg className={cx("pixel-run size-4 text-zinc-500", className)} viewBox="0 0 10 8" shapeRendering="crispEdges"
       role="img" aria-label="loading">
       {RUN_RECTS.map((rects, i) => (
         <g key={i} className={`pixel-run-f${i}`} fill="currentColor">

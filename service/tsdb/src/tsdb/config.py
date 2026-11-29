@@ -12,7 +12,10 @@ IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 class Settings(BaseSettings):
   model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-  tsdb_backend: Literal["clickhouse", "postgres"] = "clickhouse"
+  tsdb_backend: Literal["clickhouse", "postgres", "opentsdb"] = "clickhouse"
+
+  # TSDB_BACKEND=opentsdb: read-only pass-through to an existing OpenTSDB (no ingest, nothing stored here).
+  opentsdb_url: str = ""
 
   ch_url: str = "http://localhost:18123"
   ch_user: str = "default"
@@ -50,6 +53,8 @@ class Settings(BaseSettings):
   @property
   def database(self) -> str:
     """Namespace of the tsdb tables: the ClickHouse database or the Postgres schema."""
+    if self.tsdb_backend == "opentsdb":
+      return self.opentsdb_url
     return self.pg_schema if self.tsdb_backend == "postgres" else self.ch_database
 
 

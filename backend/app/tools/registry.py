@@ -384,8 +384,10 @@ TOOLS: list[ToolDef] = [
     "the last 30 days; frequent: 3+ in 30 days). history_from is when recording started: earlier reboots are unknown.",
     DeviceIdIn, get_device_reboots),
   ToolDef("list_recent_reboots",
-    "Devices that rebooted within the last since_hours (max 30 days), newest first. Accepts the same device filters as search_devices.",
-    RebootsIn, list_recent_reboots, DEV_COLS + ["uptime.last_reboot_at", "uptime.uptime_text"]),
+    "Devices that rebooted within the last since_hours (max 30 days), newest first. reboot_count is how many reboots "
+    "the reboot history has for the device in the same window (0 when only the poller's last reboot time shows it). "
+    "Accepts the same device filters as search_devices.",
+    RebootsIn, list_recent_reboots, DEV_COLS + ["uptime.last_reboot_at", "reboot_count", "uptime.uptime_text"]),
   ToolDef("list_unreachable_devices",
     "Devices with uptime polling whose last successful ping is older than not_seen_for_hours (or never). Accepts device filters.",
     UnreachableIn, list_unreachable_devices, DEV_COLS + ["uptime.last_ping_success_at"]),

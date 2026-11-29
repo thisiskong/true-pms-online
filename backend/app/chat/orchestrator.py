@@ -93,6 +93,9 @@ async def _run_tool(block: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
       if isinstance(result.get(k), list):
         rows = len(result[k])
         break
+  # One line per tool call, so a slow or stopped answer shows where its time went.
+  log.info("tool %s %d ms rows=%s%s input=%s", block.name, ms, rows, " ERROR" if is_error else "",
+           json.dumps(block.input, default=str, ensure_ascii=False)[:500])
   events.append({
     "type": "tool_end", "id": block.id, "name": block.name, "input": block.input, "ms": ms,
     "rows": rows, "truncated": bool(result.get("truncated")) if isinstance(result, dict) else False,
@@ -198,6 +201,8 @@ async def run_turn(session_id: str | None, message: str, device_id: int | None =
       ok = True
       sess.model = model
     except TimeoutError:
+      log.warning("turn stopped after %ss: session %s, %d model calls, model %s", s.chat_turn_timeout_s,
+                  sess.id, usage["calls"], model)
       yield {"type": "error", "message": f"The answer took longer than {s.chat_turn_timeout_s}s and was stopped. Try a narrower question."}
     except openrouter.ProviderError as e:
       yield {"type": "error", "message": str(e)}

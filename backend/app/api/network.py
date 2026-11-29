@@ -4,7 +4,7 @@ unstable interfaces (intf_rev).
 Only devices with uptime polling are covered (see /api/stats/overview -> uptime.with_uptime).
 """
 from datetime import timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 
@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/network", tags=["network"])
 
 Page = Annotated[int, Query(ge=1, le=100000)]
 Size = Annotated[int, Query(ge=1, le=200)]
+Order = Literal["asc", "desc"]
 
 
 def _paged(r: dict[str, Any], page: int, size: int) -> dict[str, Any]:
@@ -29,10 +30,13 @@ async def reboots(
   since_hours: Annotated[int, Query(ge=1, le=720)] = 24,
   page: Page = 1,
   size: Size = 50,
+  sort: str | None = None,
+  order: Order = "desc",
 ) -> dict[str, Any]:
-  """Devices that rebooted within the last since_hours, newest first."""
+  """Devices that rebooted within the last since_hours, newest first unless sort is given (a column key: name, ip,
+  vendor, model, topology, region, province, sitename, rebooted, uptime, reboot_count). Unknown keys keep the default."""
   since = now_bkk_naive() - timedelta(hours=since_hours)
-  return _paged(await uptime.list_recent_reboots(since, f, size, (page - 1) * size), page, size)
+  return _paged(await uptime.list_recent_reboots(since, f, size, (page - 1) * size, sort, order), page, size)
 
 
 @router.get("/unreachable")
@@ -42,9 +46,12 @@ async def unreachable(
   include_never: bool = True,
   page: Page = 1,
   size: Size = 50,
+  sort: str | None = None,
+  order: Order = "asc",
 ) -> dict[str, Any]:
-  """Devices with no successful ping for at least not_seen_for_hours (never-answered devices first)."""
-  r = await uptime.list_unreachable(not_seen_for_hours, f, size, (page - 1) * size, include_never)
+  """Devices with no successful ping for at least not_seen_for_hours (never-answered devices first), unless sort is
+  given (name, ip, vendor, model, topology, region, province, sitename, lastping, polled)."""
+  r = await uptime.list_unreachable(not_seen_for_hours, f, size, (page - 1) * size, include_never, sort, order)
   return _paged(r, page, size)
 
 

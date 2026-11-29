@@ -29,12 +29,12 @@ body {
   font-feature-settings: "tnum" 1;
 }
 
-/* Loading icon (Spinner in ui.tsx): four pixel-runner frames, each shown for a quarter of the cycle. */
+/* Loading icon (Spinner in ui.tsx): four barbell-squat frames, each shown for a quarter of a 0.8 s rep. */
 @keyframes pixel-run-frame { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
-.pixel-run-f0, .pixel-run-f1, .pixel-run-f2, .pixel-run-f3 { animation: pixel-run-frame 0.48s steps(1, end) infinite; }
-.pixel-run-f1 { animation-delay: -0.36s; }
-.pixel-run-f2 { animation-delay: -0.24s; }
-.pixel-run-f3 { animation-delay: -0.12s; }
+.pixel-run-f0, .pixel-run-f1, .pixel-run-f2, .pixel-run-f3 { animation: pixel-run-frame 0.8s steps(1, end) infinite; }
+.pixel-run-f1 { animation-delay: -0.6s; }
+.pixel-run-f2 { animation-delay: -0.4s; }
+.pixel-run-f3 { animation-delay: -0.2s; }
 @media (prefers-reduced-motion: reduce) {
   .pixel-run-f0 { animation: none; }
   .pixel-run-f1, .pixel-run-f2, .pixel-run-f3 { animation: none; opacity: 0; }

@@ -83,6 +83,33 @@ def summarize(device_id: int, ip: str | None, events: list[RebootEvent], since: 
                        counts=counts, max_in_24h_30d=in_24h, flag=flag, items=events, truncated=truncated)
 
 
+_COUNT_SQL = """
+SELECT DISTINCT ON (ip, boot_time) ip, boot_time, detected_at, detection_method
+FROM device_reboot_event WHERE ip = ANY($1::text[]) AND boot_time >= $2 AND boot_time <= $3
+ORDER BY ip, boot_time, detected_at"""
+
+
+async def counts_for_ips(ips: list[str], since: datetime, now: datetime) -> dict[str, int] | None:
+  """Reboots per IP with boot time in [since, now], repeats merged as on the device page. None when the database
+  has no device_reboot_event table. IPs without reboots are left out."""
+  if not ips:
+    return {}
+  try:
+    # Read MERGE_WITHIN earlier too, so a group that starts just before since merges as it does on the device page.
+    rows = await db.fetch(_COUNT_SQL, ips, since - MERGE_WITHIN, now)
+  except asyncpg.UndefinedTableError:
+    return None
+  by_ip: dict[str, list[dict]] = {}
+  for r in rows:
+    by_ip.setdefault(r["ip"], []).append(dict(r))
+  out = {}
+  for ip, evs in by_ip.items():
+    n = sum(1 for e in merge_repeats(evs) if since <= e["boot_time"] <= now)
+    if n:
+      out[ip] = n
+  return out
+
+
 async def device_reboots(device_id: int) -> RebootHistory | None:
   """None when the device does not exist. available=False when the database has no device_reboot_event table."""
   row = await db.fetchrow("SELECT ip FROM device WHERE id = $1", device_id)

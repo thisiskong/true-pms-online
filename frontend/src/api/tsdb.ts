@@ -3,28 +3,31 @@ import { ApiError, qs, readJson, type Params } from "./client";
 
 const BASE = "/tsdb/api";
 
+// With backend "opentsdb" (the service reading an existing OpenTSDB) only the metric names, tag keys and
+// database are known: every count, size and time below is null.
 export interface TsdbMetricStats {
   metric: string;
-  series: number;
+  series: number | null;
   tag_keys: string[];
-  rows_24h: number;
+  rows_24h: number | null;
   last_ts: number | null;      // ms
   last_ingest: number | null;  // ms
 }
 
-export type TsdbBackend = "clickhouse" | "postgres";
+export type TsdbBackend = "clickhouse" | "postgres" | "opentsdb";
 
 export interface TsdbStats {
   backend?: TsdbBackend;       // missing from services older than the Postgres backend
-  database: string;
-  rows: number;
-  disk_bytes: number;
-  uncompressed_bytes: number;
-  parts: number;
-  days: number;
+  database: string;            // ClickHouse database, Postgres schema, or OpenTSDB host:port
+  version?: string | null;     // OpenTSDB version (opentsdb backend only)
+  rows: number | null;
+  disk_bytes: number | null;
+  uncompressed_bytes: number | null;
+  parts: number | null;
+  days: number | null;
   first_day: string | null;    // YYYYMMDD
   last_day: string | null;
-  series: number;
+  series: number | null;
   last_ingest: number | null;
   metrics: TsdbMetricStats[];
 }
@@ -73,7 +76,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const tsdbApi = {
-  health: () => call<{ status: string; backend?: TsdbBackend; storage?: boolean; clickhouse?: boolean }>("/health"),
+  health: () => call<{ status: string; backend?: TsdbBackend; storage?: boolean; clickhouse?: boolean; database?: string; version?: string | null }>("/health"),
   stats: () => call<TsdbStats>("/stats"),
   suggest: (p: { type: "metrics" | "tagk" | "tagv"; q?: string; metric?: string; tagk?: string; max?: number }, signal?: AbortSignal) =>
     call<string[]>(`/suggest${qs(p as Params)}`, { signal }),

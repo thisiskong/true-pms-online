@@ -1,4 +1,7 @@
-"""HTTP endpoints: POST /api/ingest, POST /api/query, GET /api/health."""
+"""HTTP endpoints: POST /api/ingest, POST /api/query, GET /api/health.
+
+With TSDB_BACKEND=opentsdb, queries go to OpenTSDB (store/opentsdb.py) and ingest answers 501.
+"""
 import hmac
 import logging
 
@@ -16,6 +19,7 @@ from ..query.parse import QueryError
 from ..query.run import run_query
 from ..query.url import parse_m
 from ..store import get_store
+from ..store.opentsdb import OpenTsdbStore, UpstreamError
 
 log = logging.getLogger("tsdb")
 router = APIRouter()
@@ -47,6 +51,9 @@ def require_key(x_api_key: str | None = Header(default=None), s: Settings = Depe
 
 @router.post("/api/ingest", dependencies=[Depends(require_key)])
 async def ingest(request: Request, details: bool = True, s: Settings = Depends(get_settings)):
+  if isinstance(get_store(), OpenTsdbStore):
+    return error(501, "ingest is not available: this service reads from OpenTSDB (TSDB_BACKEND=opentsdb); "
+                 "write to OpenTSDB directly")
   length = request.headers.get("content-length")
   if length and length.isdigit() and int(length) > s.tsdb_max_body:
     return error(413, f"body larger than {s.tsdb_max_body} bytes")
@@ -89,10 +96,19 @@ async def query(request: Request, s: Settings = Depends(get_settings)):
     first = e.errors()[0]
     where = ".".join(str(x) for x in first["loc"])
     return error(400, f"invalid request: {where}: {first['msg']}")
+  return await _run(s, req)
+
+
+async def _run(s: Settings, req: QueryIn) -> ORJSONResponse:
+  store = get_store()
   try:
-    return ORJSONResponse(await run_query(get_store(), s, req))
+    if isinstance(store, OpenTsdbStore):
+      return ORJSONResponse(await store.query(req))
+    return ORJSONResponse(await run_query(store, s, req))
   except QueryError as e:
     return error(400, str(e))
+  except UpstreamError as e:
+    return error(502, str(e))
 
 
 def _flag(v: str | None) -> bool:
@@ -113,20 +129,26 @@ async def query_get(request: Request, s: Settings = Depends(get_settings)):
                   msResolution=_flag(qp.get("ms")), arrays=_flag(qp.get("arrays")),
                   showQuery=_flag(qp.get("show_query")),
                   dedup=qp.get("dedup", "true").lower() not in ("0", "false", "no"))
-    return ORJSONResponse(await run_query(get_store(), s, req))
   except QueryError as e:
     return error(400, str(e))
   except ValidationError as e:
     return error(400, f"invalid request: {e.errors()[0]['msg']}")
+  return await _run(s, req)
 
 
 @router.get("/api/health")
 async def health():
   store = get_store()
-  try:
-    ok = await store.ping()
-  except Exception:
-    ok = False
+  extra = {}
+  if isinstance(store, OpenTsdbStore):
+    v = await store.version()
+    ok = v is not None
+    extra = {"database": store.label, "version": (v or {}).get("version")}
+  else:
+    try:
+      ok = await store.ping()
+    except Exception:
+      ok = False
   # `<backend>: ok` (e.g. "clickhouse": true) is kept for clients written before `storage` existed.
   return ORJSONResponse({"status": "ok" if ok else "degraded", "backend": store.name, "storage": ok,
-                         store.name: ok}, status_code=200 if ok else 503)
+                         store.name: ok, **extra}, status_code=200 if ok else 503)

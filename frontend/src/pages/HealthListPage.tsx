@@ -17,6 +17,8 @@ interface ModeCfg<R> {
   title: string; desc: string; coverage: string;
   windowParam: string; windowLabel: string; windows: [number, string][]; defaultWindow: number;
   noun: string; empty: string; columns: Column<R>[]; rowKey: (r: R) => string | number;
+  /** Column shown as sorted when the URL has no sort (the server's default order); omitted = not sortable. */
+  defaultSort?: string; defaultOrder?: "asc" | "desc";
   fetch: (p: Params, signal?: AbortSignal) => Promise<Page<R>>;
 }
 
@@ -27,14 +29,14 @@ const timeAgo = (t: string | null | undefined) => (
 );
 
 const DEVICE_COLS: Column<HealthRow>[] = [
-  { key: "name", header: "Name", render: (r) => <span className="font-mono text-xs font-medium text-zinc-900">{dash(r.name)}</span> },
-  { key: "ip", header: "IP", render: (r) => <span className="font-mono text-xs">{dash(r.ip)}</span> },
-  { key: "vendor", header: "Vendor", render: (r) => dash(r.vendor) },
-  { key: "model", header: "Model", render: (r) => dash(r.model) },
-  { key: "topology", header: "Topology", render: (r) => dash(r.topology) },
-  { key: "region", header: "Region", render: (r) => dash(r.region) },
-  { key: "province", header: "Province", className: "max-w-[220px] truncate", render: (r) => dash(r.province) },
-  { key: "sitename", header: "Site", render: (r) => dash(r.sitename) },
+  { key: "name", sortable: true, header: "Name", render: (r) => <span className="font-mono text-xs font-medium text-zinc-900">{dash(r.name)}</span> },
+  { key: "ip", sortable: true, header: "IP", render: (r) => <span className="font-mono text-xs">{dash(r.ip)}</span> },
+  { key: "vendor", sortable: true, header: "Vendor", render: (r) => dash(r.vendor) },
+  { key: "model", sortable: true, header: "Model", render: (r) => dash(r.model) },
+  { key: "topology", sortable: true, header: "Topology", render: (r) => dash(r.topology) },
+  { key: "region", sortable: true, header: "Region", render: (r) => dash(r.region) },
+  { key: "province", sortable: true, header: "Province", className: "max-w-[220px] truncate", render: (r) => dash(r.province) },
+  { key: "sitename", sortable: true, header: "Site", render: (r) => dash(r.sitename) },
 ];
 
 const UPTIME_COVERAGE = "Covers only devices with uptime polling";
@@ -45,11 +47,16 @@ const REBOOTS: ModeCfg<HealthRow> = {
   coverage: UPTIME_COVERAGE,
   windowParam: "since_hours", windowLabel: "Rebooted in the last", defaultWindow: 24,
   windows: [[24, "24 h"], [168, "7 days"], [720, "30 days"]],
+  defaultSort: "rebooted", defaultOrder: "desc",
   noun: "rebooted devices", empty: "No reboots in this window", rowKey: (r) => r.id, fetch: api.reboots,
   columns: [
     ...DEVICE_COLS,
-    { key: "rebooted", header: "Rebooted", render: (r) => timeAgo(r.uptime?.last_reboot_at) },
-    { key: "uptime", header: "Uptime now", render: (r) => <span className="tabular-nums">{dash(r.uptime?.uptime_text)}</span> },
+    { key: "rebooted", sortable: true, header: "Rebooted", render: (r) => timeAgo(r.uptime?.last_reboot_at) },
+    { key: "reboot_count", sortable: true, header: "Reboots", className: "text-right", render: (r) => r.reboot_count
+      ? <span className={cx("tabular-nums", r.reboot_count >= 3 && "font-semibold text-rose-600")}
+          title={`${r.reboot_count} reboot${r.reboot_count === 1 ? "" : "s"} in this window, from the reboot history`}>{r.reboot_count}</span>
+      : <span className="text-zinc-300" title="Not in the reboot history for this window">—</span> },
+    { key: "uptime", sortable: true, header: "Uptime now", render: (r) => <span className="tabular-nums">{dash(r.uptime?.uptime_text)}</span> },
   ],
 };
 
@@ -59,12 +66,13 @@ const UNREACHABLE: ModeCfg<HealthRow> = {
   coverage: UPTIME_COVERAGE,
   windowParam: "not_seen_for_hours", windowLabel: "No successful ping for", defaultWindow: 24,
   windows: [[1, "1 h"], [6, "6 h"], [24, "24 h"], [168, "7 days"]],
+  defaultSort: "lastping", defaultOrder: "asc",
   noun: "unreachable devices", empty: "Every device answered a ping in this window", rowKey: (r) => r.id, fetch: api.unreachable,
   columns: [
     ...DEVICE_COLS,
-    { key: "lastping", header: "Last ping OK", render: (r) => r.uptime?.last_ping_success_at ? timeAgo(r.uptime.last_ping_success_at)
+    { key: "lastping", sortable: true, header: "Last ping OK", render: (r) => r.uptime?.last_ping_success_at ? timeAgo(r.uptime.last_ping_success_at)
       : <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-500" title="No successful ping on record: often misconfigured rather than down">never</span> },
-    { key: "polled", header: "Last poll OK", render: (r) => <span className="whitespace-nowrap tabular-nums text-zinc-500" title="Last successful SNMP poll (the uptime record only updates on success)">{ago(r.uptime?.polled_at)}</span> },
+    { key: "polled", sortable: true, header: "Last poll OK", render: (r) => <span className="whitespace-nowrap tabular-nums text-zinc-500" title="Last successful SNMP poll (the uptime record only updates on success)">{ago(r.uptime?.polled_at)}</span> },
   ],
 };
 
@@ -110,6 +118,8 @@ export function HealthListPage({ mode }: { mode: Mode }) {
   const includeNever = sp.get("include_never") !== "false";
   const minChanges = Number(sp.get("min_changes") ?? 2);
   const q = sp.get("q") ?? "";
+  const sort = sp.get("sort") ?? m.defaultSort;
+  const order = (sp.get("order") ?? m.defaultOrder ?? "asc") as "asc" | "desc";
   const [qDraft, setQDraft] = useState(q);
   const [picked, setPicked] = useState<UnstableRow | null>(null);
   useEffect(() => setQDraft(q), [q]);
@@ -133,6 +143,7 @@ export function HealthListPage({ mode }: { mode: Mode }) {
   for (const f of FILTERS) filterParams[f] = sp.get(f);
   const params: Params = {
     ...filterParams, page, size, [m.windowParam]: win,
+    ...(m.defaultSort ? { sort: sp.get("sort"), order: sp.get("order") } : {}),
     ...(mode === "unreachable" ? { include_never: includeNever } : {}),
     ...(mode === "unstable" ? { min_changes: minChanges } : {}),
   };
@@ -154,6 +165,15 @@ export function HealthListPage({ mode }: { mode: Mode }) {
 
   const activeFilters = FILTERS.filter((f) => sp.get(f)).length + (q ? 1 : 0);
   const pill = (active: boolean) => cx("rounded-md px-2.5 py-1 text-xs font-medium", active ? "bg-zinc-900 text-white" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200");
+
+  // First click on a column: counts and times descending (biggest/newest first), text ascending.
+  const DESC_FIRST = new Set(["reboot_count", "rebooted", "uptime", "polled"]);
+  const onSort = (key: string) => {
+    const first = DESC_FIRST.has(key) ? "desc" : "asc";
+    const next = sort === key ? (order === "asc" ? "desc" : "asc") : first;
+    const isDefault = key === m.defaultSort && next === m.defaultOrder;
+    update({ sort: isDefault ? null : key, order: isDefault ? null : next, page: null });
+  };
 
   const onRow = (r: AnyRow) => {
     if (mode === "unstable") setPicked(r as UnstableRow);
@@ -224,7 +244,7 @@ export function HealthListPage({ mode }: { mode: Mode }) {
             <Button variant="ghost" onClick={() => {
               setQDraft("");
               const keep = new URLSearchParams();
-              for (const k of [m.windowParam, "include_never", "min_changes"]) { const v = sp.get(k); if (v) keep.set(k, v); }
+              for (const k of [m.windowParam, "include_never", "min_changes", "sort", "order"]) { const v = sp.get(k); if (v) keep.set(k, v); }
               setSp(keep, { replace: true });
             }}>
               Clear {activeFilters} filter{activeFilters > 1 ? "s" : ""}
@@ -234,7 +254,8 @@ export function HealthListPage({ mode }: { mode: Mode }) {
         <div className="px-1">
           {list.error ? <div className="p-4"><ErrorBox error={list.error} /></div> : (
             <DataTable columns={m.columns} rows={list.data?.items ?? []} rowKey={m.rowKey}
-              loading={list.isFetching} onRowClick={onRow} empty={m.empty} />
+              loading={list.isFetching} onRowClick={onRow} empty={m.empty}
+              {...(m.defaultSort ? { sort, order, onSort } : {})} />
           )}
         </div>
         <div className="px-4 pb-3">

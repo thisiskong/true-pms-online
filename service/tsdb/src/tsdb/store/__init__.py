@@ -1,4 +1,4 @@
-"""Storage backends. One store per worker process, chosen by TSDB_BACKEND (clickhouse | postgres).
+"""Storage backends. One store per worker process, chosen by TSDB_BACKEND (clickhouse | postgres | opentsdb).
 
 The ingest pipeline and the query engine only talk to the `Store` interface. Each backend turns
 the same requests into its own SQL, so results are identical whichever backend holds the data.
@@ -57,6 +57,9 @@ _store: Store | None = None
 
 
 def make_store(s: Settings) -> Store:
+  if s.tsdb_backend == "opentsdb":
+    from .opentsdb import OpenTsdbStore
+    return OpenTsdbStore(s)
   if s.tsdb_backend == "postgres":
     from .postgres import PostgresStore
     return PostgresStore(s)

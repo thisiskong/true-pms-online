@@ -27,6 +27,29 @@ async def test_reboots_paging_and_order(client):
     assert {i["id"] for i in p2["items"]}.isdisjoint({i["id"] for i in r["items"]})
 
 
+async def test_reboots_sort_by_count_and_name(client):
+  base = {"since_hours": 720, "size": 10}
+  r = (await client.get("/api/network/reboots", params={**base, "sort": "reboot_count", "order": "desc"})).json()
+  counts = [i["reboot_count"] for i in r["items"]]
+  if None not in counts:
+    assert counts == sorted(counts, reverse=True)
+  total = r["total"]
+  r = (await client.get("/api/network/reboots", params={**base, "sort": "name", "order": "asc"})).json()
+  names = [i["name"] for i in r["items"] if i["name"] is not None]
+  assert names == sorted(names) and r["total"] == total
+  assert (await client.get("/api/network/reboots", params={**base, "order": "sideways"})).status_code == 422
+
+
+async def test_reboot_count_matches_device_history(client):
+  """The list's reboot_count for 30 days is the same number the device page shows for 30 days."""
+  r = (await client.get("/api/network/reboots", params={"since_hours": 720, "size": 5})).json()
+  for i in r["items"]:
+    assert i["reboot_count"] is None or i["reboot_count"] >= 0
+    h = (await client.get(f"/api/devices/{i['id']}/reboots")).json()
+    if i["reboot_count"] is not None:
+      assert i["reboot_count"] == h["counts"]["30d"], i["id"]
+
+
 async def test_unreachable_never_toggle(client):
   with_never = (await client.get("/api/network/unreachable", params={"size": 1})).json()["total"]
   without = (await client.get("/api/network/unreachable", params={"size": 1, "include_never": "false"})).json()

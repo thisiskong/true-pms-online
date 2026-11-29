@@ -5,11 +5,13 @@ from fastapi import APIRouter, Depends, Query
 
 from ..config import Settings, get_settings
 from ..store import get_store
+from ..store.opentsdb import OpenTsdbStore, UpstreamError
 from .routes import ORJSONResponse, error, require_key
 
 router = APIRouter()
 
 STATS_TTL_S = 30
+OPENTSDB_STATS_TTL_S = 300
 _stats_cache: dict[str, tuple[float, dict]] = {}
 
 
@@ -19,7 +21,10 @@ async def suggest(type: str, q: str = "", max: int = Query(25, ge=1, le=1000),
   """Prefix autocomplete. `metric` (and `tagk` for tagv) narrow the result: an extension to OpenTSDB."""
   if type not in ("metrics", "tagk", "tagv"):
     return error(400, "type must be metrics, tagk or tagv")
-  return ORJSONResponse(await get_store().suggest(type, q, max, metric, tagk))
+  try:
+    return ORJSONResponse(await get_store().suggest(type, q, max, metric, tagk))
+  except UpstreamError as e:
+    return error(502, str(e))
 
 
 @router.get("/api/stats", dependencies=[Depends(require_key)])
@@ -30,6 +35,16 @@ async def stats(s: Settings = Depends(get_settings)):
   hit = _stats_cache.get(db)
   if hit and time.monotonic() - hit[0] < STATS_TTL_S:
     return ORJSONResponse(hit[1])
+
+  if isinstance(store, OpenTsdbStore):
+    # Already in the response shape, with null for what OpenTSDB cannot tell. Five suggest/version calls,
+    # but the metric list rarely changes: cache longer than the storage stats.
+    try:
+      body = await store.stats()
+    except UpstreamError as e:
+      return error(502, str(e))
+    _stats_cache[db] = (time.monotonic() - STATS_TTL_S + OPENTSDB_STATS_TTL_S, body)
+    return ORJSONResponse(body)
 
   raw = await store.stats()
   per: dict[str, dict] = {}

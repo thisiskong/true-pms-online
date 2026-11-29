@@ -410,6 +410,10 @@ GET /api/query?start=1d-ago&end=now&m=avg:1h-max-nan:explicit_tags:in_bw{ip=10.1
 
 ---
 
+## OpenTSDB pass-through (`TSDB_BACKEND=opentsdb`)
+
+Read-only mode for data that already lives in OpenTSDB: `store/opentsdb.py` answers query, suggest, health and stats by calling `OPENTSDB_URL`, and the `Store` methods for writing and SQL (`write`, `resolve`, `points`) are not used. The routes check for this store and call its `query()` directly. See the README for the behaviour differences; the response shapes stay the same, with `null` for the stats OpenTSDB cannot give.
+
 ## Postgres backend
 
 `TSDB_BACKEND=postgres` stores the same data in plain Postgres (16+, developed on 18, no extensions). It is for installs that should not run ClickHouse. The API, validation, series ids and responses are identical; only `src/tsdb/store/postgres.py`, `store/pg_sql.py` and `sql/postgres/` differ. The ingest pipeline and query engine talk to a small `Store` interface (`store/__init__.py`: `write`, `resolve`, `points`, `suggest`, `stats`, `migrate`), with one implementation per backend.

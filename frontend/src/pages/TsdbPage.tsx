@@ -211,24 +211,29 @@ export function TsdbPage() {
   });
 
   const first = draft.rows.find((r) => r.metric) ?? draft.rows[0] ?? newRow();
+  const backend = health.data?.backend ?? stats.data?.backend;
+  const upstream = backend === "opentsdb";
   return (
     <div className={PAGE_CLS}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-zinc-900">Metrics</h1>
-          <p className="text-sm text-zinc-500">Time-series data stored by the tsdb service ({backendLabel(health.data?.backend ?? stats.data?.backend)}). Pick one or more metrics to chart them.</p>
+          <p className="text-sm text-zinc-500">{upstream
+            ? <>Time-series data read from OpenTSDB through the tsdb service. Pick one or more metrics to chart them.</>
+            : <>Time-series data stored by the tsdb service ({backendLabel(backend)}). Pick one or more metrics to chart them.</>}</p>
         </div>
         <HealthBadge loading={health.isLoading} ok={health.data?.storage ?? health.data?.clickhouse} error={!!health.error}
-          db={stats.data?.database} backend={health.data?.backend} />
+          db={health.data?.database ?? stats.data?.database} backend={backend} version={health.data?.version ?? stats.data?.version} />
       </div>
 
-      {stats.error ? <ErrorBox error={stats.error} /> : <Overview stats={stats.data} />}
+      {/* OpenTSDB exposes no storage figures, so the tiles are left out. */}
+      {stats.error ? <ErrorBox error={stats.error} /> : !upstream && <Overview stats={stats.data} />}
 
       <Explorer draft={draft} setDraft={setDraft} stats={stats.data} onRun={() => run(draft)} running={result.isFetching} />
 
       {appliedRows.length > 0 && <Results data={result.data} error={result.error} fetching={result.isFetching} />}
 
-      <MetricsTable stats={stats.data} loading={stats.isLoading}
+      <MetricsTable stats={stats.data} loading={stats.isLoading} upstream={upstream}
         onPick={(metric) => run({ ...draft, rows: [newRow({ agg: first.agg, fn: first.fn, fill: first.fill, metric })] })}
         onAdd={validRows(draft).length < MAX_ROWS
           ? (metric) => run({ ...draft, rows: [...validRows(draft), newRow({ agg: first.agg, fn: first.fn, fill: first.fill, metric, tags: first.tags })] })
@@ -238,18 +243,19 @@ export function TsdbPage() {
 }
 
 function backendLabel(b?: TsdbBackend) {
-  return b === "postgres" ? "Postgres" : "ClickHouse";
+  return b === "postgres" ? "Postgres" : b === "opentsdb" ? "OpenTSDB" : "ClickHouse";
 }
 
-function HealthBadge({ loading, ok, error, db, backend }:
-  { loading: boolean; ok?: boolean; error: boolean; db?: string; backend?: TsdbBackend }) {
+function HealthBadge({ loading, ok, error, db, backend, version }:
+  { loading: boolean; ok?: boolean; error: boolean; db?: string; backend?: TsdbBackend; version?: string | null }) {
   if (loading) return <Spinner />;
   const good = ok && !error;
   return (
     <span className={cx("inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset",
       good ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20" : "bg-rose-50 text-rose-700 ring-rose-600/20")}>
       <span className={cx("size-2 rounded-full", good ? "bg-emerald-500" : "bg-rose-500")} />
-      {good ? `tsdb service up · ${backend === "postgres" ? "schema" : "database"} ${db ?? "…"}`
+      {good ? (backend === "opentsdb" ? `tsdb service up · OpenTSDB ${db ?? "…"}${version ? ` (${version})` : ""}`
+        : `tsdb service up · ${backend === "postgres" ? "schema" : "database"} ${db ?? "…"}`)
         : error ? "tsdb service unreachable" : `${backendLabel(backend)} unreachable`}
     </span>
   );
@@ -268,8 +274,8 @@ function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: Re
 function Overview({ stats }: { stats?: TsdbStats }) {
   const s = stats;
   const pg = s?.backend === "postgres";
-  const ratio = s && s.disk_bytes && !pg ? s.uncompressed_bytes / s.disk_bytes : null;
-  const perPoint = s?.rows ? `${(s.disk_bytes / s.rows).toFixed(1)} B/point` : "—";
+  const ratio = s && s.disk_bytes && s.uncompressed_bytes && !pg ? s.uncompressed_bytes / s.disk_bytes : null;
+  const perPoint = s?.rows && s.disk_bytes ? `${(s.disk_bytes / s.rows).toFixed(1)} B/point` : "—";
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       <Tile label="Metrics" value={s ? num(s.metrics.length) : "…"} sub="distinct metric names" />
@@ -571,23 +577,27 @@ function Results({ data, error, fetching }: {
   );
 }
 
-function MetricsTable({ stats, loading, onPick, onAdd }: {
-  stats?: TsdbStats; loading: boolean; onPick: (metric: string) => void; onAdd?: (metric: string) => void;
+function MetricsTable({ stats, loading, upstream, onPick, onAdd }: {
+  stats?: TsdbStats; loading: boolean; upstream: boolean; onPick: (metric: string) => void; onAdd?: (metric: string) => void;
 }) {
+  // OpenTSDB gives names only (no per-metric counts or times, and tag keys only for the whole server): one column.
+  const full = !upstream;
   return (
     <Card title="Metrics" actions={<span className="text-xs text-zinc-500">click a metric to chart it, + to add it to the current chart</span>} bodyClass="px-0 pb-2 pt-1">
       {loading ? <div className="flex h-24 items-center justify-center"><Spinner /></div>
-        : !stats?.metrics.length ? <Empty>No metrics yet. Send data to POST /api/ingest on the tsdb service.</Empty> : (
+        : !stats?.metrics.length ? <Empty>{upstream ? "OpenTSDB has no metrics." : "No metrics yet. Send data to POST /api/ingest on the tsdb service."}</Empty> : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-zinc-200 text-left text-xs font-medium text-zinc-500">
                 <th className="px-5 py-2">Metric</th>
-                <th className="px-3 py-2 text-right">Series</th>
-                <th className="px-3 py-2">Tag keys</th>
-                <th className="px-3 py-2 text-right" title="Rows with a timestamp in the last 24 hours (including not-yet-merged duplicates)">Points, last 24 h</th>
-                <th className="px-3 py-2">Newest point</th>
-                <th className="px-3 py-2">Last ingest</th>
+                {full && <>
+                  <th className="px-3 py-2 text-right">Series</th>
+                  <th className="px-3 py-2">Tag keys</th>
+                  <th className="px-3 py-2 text-right" title="Rows with a timestamp in the last 24 hours (including not-yet-merged duplicates)">Points, last 24 h</th>
+                  <th className="px-3 py-2">Newest point</th>
+                  <th className="px-3 py-2">Last ingest</th>
+                </>}
                 <th className="px-5 py-2" />
               </tr>
             </thead>
@@ -595,11 +605,13 @@ function MetricsTable({ stats, loading, onPick, onAdd }: {
               {stats.metrics.map((m) => (
                 <tr key={m.metric} onClick={() => onPick(m.metric)} className="cursor-pointer border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
                   <td className="px-5 py-2 font-mono text-xs font-medium text-zinc-900">{m.metric}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{num(m.series)}</td>
-                  <td className="px-3 py-2"><div className="flex flex-wrap gap-1">{m.tag_keys.map((k) => <Badge key={k}>{k}</Badge>)}</div></td>
-                  <td className="px-3 py-2 text-right tabular-nums">{m.rows_24h ? num(m.rows_24h) : <span className="text-zinc-400">none</span>}</td>
-                  <td className="px-3 py-2 whitespace-nowrap text-zinc-600">{m.last_ts ? fmtMs(m.last_ts) : <span className="text-zinc-400">older than 24 h</span>}</td>
-                  <td className="px-3 py-2 whitespace-nowrap text-zinc-500">{agoMs(m.last_ingest)}</td>
+                  {full && <>
+                    <td className="px-3 py-2 text-right tabular-nums">{num(m.series)}</td>
+                    <td className="px-3 py-2"><div className="flex flex-wrap gap-1">{m.tag_keys.map((k) => <Badge key={k}>{k}</Badge>)}</div></td>
+                    <td className="px-3 py-2 text-right tabular-nums">{m.rows_24h ? num(m.rows_24h) : <span className="text-zinc-400">none</span>}</td>
+                    <td className="px-3 py-2 whitespace-nowrap text-zinc-600">{m.last_ts ? fmtMs(m.last_ts) : <span className="text-zinc-400">older than 24 h</span>}</td>
+                    <td className="px-3 py-2 whitespace-nowrap text-zinc-500">{agoMs(m.last_ingest)}</td>
+                  </>}
                   <td className="px-5 py-1 text-right" onClick={(e) => onAdd && e.stopPropagation()}>
                     {onAdd && (
                       <Button variant="ghost" title="Add to the current chart, with the first metric's tags"

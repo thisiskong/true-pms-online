@@ -377,8 +377,9 @@ export interface Ticket {
   networkdisp: string | null;
 }
 
-/** Row of /api/network/reboots and /api/network/unreachable: a device plus its uptime record. */
-export type HealthRow = DeviceRow & { uptime: Uptime | null };
+/** Row of /api/network/reboots and /api/network/unreachable: a device plus its uptime record.
+ * reboot_count (reboots list only): reboots in the chosen window from the reboot history; null when that table is missing. */
+export type HealthRow = DeviceRow & { uptime: Uptime | null; reboot_count?: number | null };
 
 /** /api/interfaces: one row of the fleet-wide interface list. */
 export interface FleetInterface {

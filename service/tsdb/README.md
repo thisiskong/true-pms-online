@@ -16,6 +16,21 @@ uv run uvicorn tsdb.main:app --app-dir src --port 8080
 
 Production: `--workers N` (each worker parses on its own core; about 250k lines/s per worker end to end).
 
+### Reading an existing OpenTSDB (`TSDB_BACKEND=opentsdb`)
+
+The service can stand in front of an OpenTSDB instead of storing data itself: same API, read-only.
+
+```powershell
+$env:TSDB_BACKEND = "opentsdb"; $env:OPENTSDB_URL = "http://tyb-pms-etl-dn12.pms:4242"
+uv run uvicorn tsdb.main:app --app-dir src --port 8081
+```
+
+- Queries go to OpenTSDB one sub-query at a time, so an unknown metric or tag value gives an empty result for that sub-query, `query.index` matches the request, and `NaN` becomes `null`. The `tags` map is sent as group-by filters, because OpenTSDB ignores `tags` when `filters` is present.
+- `/api/suggest` is forwarded. `metric=` / `tagk=` narrowing is ignored, since OpenTSDB cannot do it.
+- `/api/health` checks OpenTSDB's `/api/version`.
+- `/api/stats` lists metric names and the server's tag keys. Without meta tracking on the OpenTSDB side (`tsd.core.meta.enable_tsuid_tracking`), there are no per-metric series counts or last points, and OpenTSDB has no storage figures: those fields are `null`. Cached for 5 minutes.
+- `/api/ingest` answers 501: write to OpenTSDB directly.
+
 ### Postgres instead of ClickHouse
 
 Set `TSDB_BACKEND=postgres` and `PG_URL` / `PG_USER` / `PG_PASSWORD`. The Postgres from `deployment/infra` works: `postgresql://localhost:15432/pmsonline`. The tables go into schema `PG_SCHEMA` (default `tsdb`), which `uv run tsdb-migrate` creates. It needs plain Postgres 16+ with no extensions. The API and the results are the same.
