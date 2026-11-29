@@ -104,11 +104,12 @@ async def device_tree(device_id: int, date: Date = None) -> dict[str, Any]:
 async def device_onus(
   device_id: int, date: Date = None, ponport: Text = None, l1name: Text = None, l2name: Text = None,
   max_score: Annotated[int | None, Query(ge=1, le=10)] = None,
+  attributed_to: Literal["drop", "l2", "l1", "device", "onu_hw"] | None = None,
   sort: OnuSort = "score", order: Order = "asc",
   page: Annotated[int, Query(ge=1, le=100000)] = 1, size: Annotated[int, Query(ge=1, le=fiber.MAX_PAGE)] = 50,
 ) -> dict[str, Any]:
   return await _or_404(fiber.device_onus(date, device_id, ponport or None, l1name or None, l2name or None, max_score,
-                                         sort, order, page, size), "device")
+                                         sort, order, page, size, attributed_to), "device")
 
 
 @router.get("/onus")

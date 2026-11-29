@@ -10,7 +10,7 @@ import { ATTRIBUTION, Db, hwFaults, ScoreChip } from "./score";
 const mono = (v: string | null | undefined, c = "text-zinc-700") => <span className={cx("font-mono text-xs", c)}>{v ?? "—"}</span>;
 
 const COLUMNS: Column<BadOnuRow>[] = [
-  { key: "score", header: "Score", sortable: true, render: (r) => <ScoreChip score={r.score} conf={r.conf} /> },
+  { key: "score", header: "Score", sortable: true, render: (r) => <ScoreChip score={r.score} conf={r.conf} showLowConf /> },
   { key: "device", header: "OLT", sortable: true, render: (r) => mono(r.device, r.device_id ? "text-zinc-900" : "text-zinc-400") },
   { key: "province", header: "Province", render: (r) => <span className="block max-w-[180px] truncate text-zinc-600" title={r.province ?? undefined}>{r.province ?? <span className="text-zinc-300">unknown</span>}</span> },
   { key: "ponport", header: "PON", sortable: true, render: (r) => mono(r.ponport) },

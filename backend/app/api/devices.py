@@ -6,10 +6,10 @@ from typing import Annotated, Any, AsyncIterator, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from app.queries import changes, devices, interfaces, ponports, uptime
+from app.queries import changes, devices, interfaces, ponports, reboots, uptime
 from app.queries.devices import DeviceFilters
 from app.queries.models import (
-  BKK, Device, DeviceRow, Interface, InterfaceSummary, IntfChange, Onu, Page, PonPort, Uptime, now_bkk_naive,
+  BKK, Device, DeviceRow, Interface, InterfaceSummary, IntfChange, Onu, Page, PonPort, RebootHistory, Uptime, now_bkk_naive,
 )
 from datetime import timedelta
 
@@ -107,6 +107,14 @@ async def get_device(device_id: int) -> Device:
 @router.get("/{device_id}/uptime", response_model=Uptime | None)
 async def get_uptime(device_id: int) -> Uptime | None:
   return await uptime.get_uptime(device_id)
+
+
+@router.get("/{device_id}/reboots", response_model=RebootHistory)
+async def get_reboots(device_id: int) -> RebootHistory:
+  h = await reboots.device_reboots(device_id)
+  if h is None:
+    raise HTTPException(404, "device not found")
+  return h
 
 
 @router.get("/{device_id}/interfaces/summary", response_model=InterfaceSummary)

@@ -11,7 +11,7 @@ from typing import Any, Awaitable, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.queries import access, changes, devices, interfaces, intf_fleet, stats, uptime
+from app.queries import access, changes, devices, interfaces, intf_fleet, reboots, stats, uptime
 from app.queries.devices import DeviceFilters
 from app.queries.models import now_bkk_naive
 from app.queries.schema_doc import SCHEMA_DOC
@@ -213,6 +213,16 @@ async def get_device_uptime(a: DeviceIdIn) -> dict:
   return {"device_id": a.device_id, "uptime": await uptime.get_uptime(a.device_id)}
 
 
+async def get_device_reboots(a: DeviceIdIn) -> dict:
+  h = await reboots.device_reboots(a.device_id)
+  if h is None:
+    raise ToolInputError(f"no device with id {a.device_id}")
+  out = h.model_dump(mode="json")
+  out["items"] = out["items"][:50]
+  out["truncated"] = h.truncated or len(h.items) > 50
+  return out
+
+
 async def list_recent_reboots(a: RebootsIn) -> dict:
   return await uptime.list_recent_reboots(_since(a.since_hours), a.filters(), a.limit)
 
@@ -368,6 +378,11 @@ TOOLS: list[ToolDef] = [
   ToolDef("get_device_uptime",
     "Latest uptime, last reboot time, last successful ping and RTT for one device. null when the device is not polled for uptime.",
     DeviceIdIn, get_device_uptime),
+  ToolDef("get_device_reboots",
+    "Reboot history of one device (newest first, up to 50): boot time, detection time, method, and how long it ran since "
+    "the previous reboot. Also counts for the last 24h/7d/30d/90d and a flag (boot_loop: 3+ reboots within 24 hours in "
+    "the last 30 days; frequent: 3+ in 30 days). history_from is when recording started: earlier reboots are unknown.",
+    DeviceIdIn, get_device_reboots),
   ToolDef("list_recent_reboots",
     "Devices that rebooted within the last since_hours (max 30 days), newest first. Accepts the same device filters as search_devices.",
     RebootsIn, list_recent_reboots, DEV_COLS + ["uptime.last_reboot_at", "uptime.uptime_text"]),

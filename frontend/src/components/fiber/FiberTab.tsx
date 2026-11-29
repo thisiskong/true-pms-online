@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { fiberApi, type OnuScoreRow, type TreePort } from "../../api/fiber";
-import { num } from "../../lib/format";
+import { fiberApi, type Attribution, type OnuScoreRow, type TreePort } from "../../api/fiber";
 import { DataTable, type Column } from "../DataTable";
 import { Card, cx, Empty, ErrorBox, Pagination, Spinner } from "../ui";
+import { OltSummary } from "./OltSummary";
 import { OnuDrawer } from "./OnuDrawer";
-import { AttributionBadge, BadShare, BAD_SCORE, Db, FiberHelpLink, runLabel, ScoreChip } from "./score";
+import { ATTRIBUTION, AttributionBadge, BadShare, BAD_SCORE, Db, NoRx, runLabel, ScoreChip } from "./score";
+import { usePref } from "../../lib/prefs";
 
 type Sel = { ponport: string; l1name: string | null; l2name?: string | null } | null;
 
 const ONU_COLS: Column<OnuScoreRow>[] = [
-  { key: "score", header: "Score", sortable: true, render: (r) => <ScoreChip score={r.score} conf={r.conf} /> },
+  { key: "score", header: "Score", sortable: true, render: (r) => <ScoreChip score={r.score} conf={r.conf} showLowConf /> },
   { key: "ponport", header: "PON", sortable: true, render: (r) => <span className="font-mono text-xs">{r.ponport}</span> },
   { key: "ontid", header: "ONT", sortable: true, render: (r) => <span className="tabular-nums">{r.ontid}</span> },
   { key: "l2name", header: "L2", sortable: true, render: (r) => <span className="font-mono text-xs text-zinc-600">{r.l2name ?? "—"}</span> },
-  { key: "rx_med", header: "Rx", sortable: true, render: (r) => <span className={cx("tabular-nums", r.rx_med != null && r.rx_med < -28 && "font-semibold text-red-600")}>{r.rx_med?.toFixed(1) ?? "—"}</span> },
+  { key: "rx_med", header: "Rx", sortable: true, render: (r) => r.rx_med == null ? <NoRx /> : <span className={cx("tabular-nums", r.rx_med < -28 && "font-semibold text-red-600")}>{r.rx_med.toFixed(1)}</span> },
   { key: "expected_rx", header: "Expected", render: (r) => <span className="tabular-nums text-zinc-500">{r.expected_rx?.toFixed(1) ?? "—"}</span> },
   { key: "excess_loss", header: "Excess", sortable: true, render: (r) => <Db v={r.excess_loss} unit={false} /> },
   { key: "peer_delta_l2", header: "Peer Δ L2", sortable: true, render: (r) => <Db v={r.peer_delta_l2} signed unit={false} /> },
@@ -84,8 +85,13 @@ export function FiberTab({ deviceId, deviceName }: { deviceId: number; deviceNam
   const [sort, setSort] = useState("score");
   const [order, setOrder] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
-  // ODN tree order: PON port (default) or worst first; ?tree=worst keeps it in the link.
-  const worstFirst = sp.get("tree") === "worst";
+  // ODN tree order: worst first or PON port order. ?tree= in the link wins; otherwise the profile-menu preference.
+  const [treePref] = usePref("fiberTreeSort");
+  const treeParam = sp.get("tree");
+  const worstFirst = (treeParam === "port" || treeParam === "worst" ? treeParam : treePref) === "worst";
+  // Fault-location filter from the summary card (?attr=drop).
+  const attrParam = sp.get("attr");
+  const attr = attrParam && attrParam in ATTRIBUTION ? attrParam as Attribution : null;
 
   const setParam = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(sp);
@@ -112,22 +118,34 @@ export function FiberTab({ deviceId, deviceName }: { deviceId: number; deviceNam
 
   const ports = useMemo(() => {
     const items = tree.data?.items ?? [];
-    const list = onlyBad ? items.filter((p) => p.n_bad > 0).map((p) => ({ ...p, l2: p.l2.filter((l) => l.n_bad > 0) })) : items;
+    let list = onlyBad ? items.filter((p) => p.n_bad > 0).map((p) => ({ ...p, l2: p.l2.filter((l) => l.n_bad > 0) })) : items;
+    // The fault-location filter applies to the tree too, so every node left in it has ONUs in the filtered list.
+    if (attr) list = list.map((p) => ({ ...p, l2: p.l2.filter((l) => l.attributed[attr]) })).filter((p) => p.l2.length);
     // The API returns ports in natural port order (0-0-1-2 before 0-0-1-10).
     if (!worstFirst) return list;
     return [...list].sort((a, b) => Number(b.suspect) - Number(a.suspect) || b.n_bad / b.n_onu - a.n_bad / a.n_onu || a.ponport.localeCompare(b.ponport, undefined, { numeric: true }));
-  }, [tree.data, onlyBad, worstFirst]);
+  }, [tree.data, onlyBad, worstFirst, attr]);
 
   const onSel = (s: Sel) => {
     setSel(s);
     setPage(1);
     setParam({ l1: s && !s.l2name ? s.l1name : null, l2: s?.l2name ?? null });
   };
+  // Picking a fault location keeps the tree selection only if that node has ONUs with this location.
+  const onAttr = (a: Attribution | null) => {
+    setPage(1);
+    const node = sel && tree.data?.items.find((p) => p.ponport === sel.ponport);
+    const keep = !a || !node || (sel?.l2name !== undefined
+      ? node.l2.some((l) => l.l2name === sel.l2name && l.attributed[a])
+      : node.l2.some((l) => l.attributed[a]));
+    if (!keep) setSel(null);
+    setParam({ attr: a, ...(keep ? {} : { l1: null, l2: null }) });
+  };
   const toggle = (p: string) => setExpanded((e) => { const n = new Set(e); n.has(p) ? n.delete(p) : n.add(p); return n; });
 
   const params = {
     date, ponport: sel?.ponport, l2name: sel?.l2name ?? undefined,
-    max_score: onlyBad && !sel ? BAD_SCORE : undefined, sort, order, page, size: 50,
+    max_score: onlyBad && !sel && !attr ? BAD_SCORE : undefined, attributed_to: attr ?? undefined, sort, order, page, size: 50,
   };
   const onus = useQuery({
     queryKey: ["fiberOnus", deviceId, params],
@@ -144,37 +162,21 @@ export function FiberTab({ deviceId, deviceName }: { deviceId: number; deviceNam
   const t = tree.data!;
   if (!t.n_onu) return <Card><Empty>No fiber scores for this OLT in run {runLabel(t.date)}.</Empty></Card>;
 
-  const selLabel = !sel ? (onlyBad ? `Bad ONUs on ${t.device}` : `All ONUs on ${t.device}`) : sel.l2name !== undefined ? `L2 ${sel.l2name ?? "(none)"} on PON ${sel.ponport}` : `PON ${sel.ponport} · L1 ${sel.l1name ?? "—"}`;
+  const scope = !sel ? (onlyBad || attr ? `Bad ONUs on ${t.device}` : `All ONUs on ${t.device}`) : sel.l2name !== undefined ? `L2 ${sel.l2name ?? "(none)"} on PON ${sel.ponport}` : `PON ${sel.ponport} · L1 ${sel.l1name ?? "—"}`;
+  const selLabel = attr ? `${scope} · ${ATTRIBUTION[attr].label}` : scope;
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="-mb-2 flex justify-end"><FiberHelpLink /></div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {([
-          ["ONUs scored", num(t.n_onu), ""],
-          [`Bad ONUs (≤ ${BAD_SCORE})`, `${num(t.n_bad)} · ${((t.n_bad / t.n_onu) * 100).toFixed(1)}%`, t.n_bad ? "text-red-600" : ""],
-          ["PON ports", num(t.n_ports), ""],
-          ["Suspect PONs (L1)", num(t.n_suspect_l1), t.n_suspect_l1 ? "text-red-600" : ""],
-          ["Suspect L2 segments", num(t.n_suspect_l2), t.n_suspect_l2 ? "text-orange-600" : ""],
-        ] as [string, string, string][]).map(([k, v, c]) => (
-          <div key={k} className="rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
-            <div className="text-xs text-zinc-500">{k}</div>
-            <div className={cx("mt-0.5 text-xl font-semibold tabular-nums text-zinc-900", c)}>{v}</div>
-          </div>
-        ))}
-      </div>
-      {t.device_suspect && (
-        <div className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-800">
-          This OLT is on the suspect list as a whole: most of its PONs are bad. Check optics batch, configuration, or site power and temperature before dispatching fiber crews.
-        </div>
-      )}
+      <OltSummary deviceId={deviceId} tree={t} attr={attr}
+        onAttr={onAttr}
+        onRun={(d) => { setPage(1); setParam({ date: d, onu: null }); }} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(320px,420px)_1fr]">
         <Card title="ODN tree" actions={
           <div className="flex items-center gap-3">
             <div className="flex rounded-md bg-zinc-100 p-0.5 text-xs" role="group" aria-label="Sort ports">
-              {([["Port", false], ["Worst first", true]] as const).map(([label, w]) => (
-                <button key={label} type="button" onClick={() => setParam({ tree: w ? "worst" : null })}
+              {([["Worst first", true], ["Port", false]] as const).map(([label, w]) => (
+                <button key={label} type="button" onClick={() => { const v = w ? "worst" : "port"; setParam({ tree: v === treePref ? null : v }); }}
                   className={cx("rounded px-2 py-0.5 font-medium", worstFirst === w ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800")}>
                   {label}
                 </button>
@@ -186,7 +188,8 @@ export function FiberTab({ deviceId, deviceName }: { deviceId: number; deviceNam
           </div>} bodyClass="px-3 pb-3 pt-1">
           <p className="mb-2 px-2 text-[11px] text-zinc-400">PON (L1) → L2. Bar = share of ONUs scored ≤ {BAD_SCORE}. ⚠ = on a suspect list. Run {runLabel(t.date)}.</p>
           <div className="max-h-[640px] overflow-y-auto">
-            {ports.length ? <Tree ports={ports} sel={sel} onSel={onSel} expanded={expanded} toggle={toggle} /> : <Empty>No bad ONUs on this OLT</Empty>}
+            {ports.length ? <Tree ports={ports} sel={sel} onSel={onSel} expanded={expanded} toggle={toggle} />
+              : <Empty>{attr ? `No bad ONUs attributed to ${ATTRIBUTION[attr].label}` : "No bad ONUs on this OLT"}</Empty>}
           </div>
         </Card>
         <Card title={selLabel} actions={<span className="text-xs text-zinc-400">click an ONU for its score breakdown</span>} bodyClass="px-2 pb-3 pt-1">
@@ -194,7 +197,12 @@ export function FiberTab({ deviceId, deviceName }: { deviceId: number; deviceNam
             <DataTable columns={ONU_COLS} rows={onus.data?.items ?? []} rowKey={(r) => `${r.ponport}:${r.ontid}`} dense loading={onus.isFetching}
               sort={sort} order={order}
               onSort={(k) => { setOrder(sort === k && order === "asc" ? "desc" : "asc"); setSort(k); setPage(1); }}
-              onRowClick={(r) => setParam({ onu: `${r.ponport}:${r.ontid}` })} empty="No ONUs" />
+              onRowClick={(r) => setParam({ onu: `${r.ponport}:${r.ontid}` })}
+              empty={attr && sel ? (
+                <span>No ONUs on this {sel.l2name !== undefined ? "L2" : "PON"} attributed to {ATTRIBUTION[attr].label}.{" "}
+                  <button type="button" onClick={() => onAttr(null)} className="font-medium text-zinc-900 underline underline-offset-2">Clear the fault filter</button>
+                </span>
+              ) : "No ONUs"} />
           )}
           <div className="px-2"><Pagination page={page} size={50} total={onus.data?.total ?? 0} onPage={setPage} /></div>
         </Card>

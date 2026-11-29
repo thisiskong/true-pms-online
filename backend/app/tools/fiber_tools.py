@@ -181,7 +181,7 @@ def explain(o: dict[str, Any]) -> dict[str, Any]:
     ("dq_no_odn", "no ODN inventory row, so expected Rx is less reliable"),
     ("dq_topo_mismatch", "ODN topology does not match the device/PON"),
     ("dq_l2_multi_device", "the L2 name appears on several OLTs"),
-    ("range_mismatch", "ranging distance disagrees with the inventory path length"),
+    ("range_mismatch", "this ONU's current ranging distance disagrees with the L1+L2 length estimated from earlier ranging readings"),
   ):
     if o.get(f):
       notes.append(f"{f}: {txt}")

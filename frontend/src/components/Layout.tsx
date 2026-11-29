@@ -2,9 +2,12 @@ import { NavLink, Outlet, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useChatCtx } from "../hooks/chatContext";
+import { useMigrateLocalPrefs } from "../lib/prefs";
 import { ChatPanel } from "./chat/ChatPanel";
 import { isGroup, NAV } from "./nav";
 import { NavMenu } from "./NavMenu";
+import { ProfileButton } from "./ProfileButton";
+import { TooltipLayer } from "./TooltipLayer";
 import { cx } from "./ui";
 
 function NavItem({ to, children }: { to: string; children: string }) {
@@ -22,6 +25,7 @@ export function Layout() {
   const loc = useLocation();
   const onChatPage = loc.pathname.startsWith("/chat");
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
+  useMigrateLocalPrefs();
 
   return (
     <div className="flex h-full flex-col">
@@ -44,6 +48,7 @@ export function Layout() {
               ✦ Ask AI
             </button>
           )}
+          <ProfileButton />
         </div>
       </header>
 
@@ -64,6 +69,7 @@ export function Layout() {
           </aside>
         )}
       </div>
+      <TooltipLayer />
     </div>
   );
 }

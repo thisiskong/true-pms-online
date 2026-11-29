@@ -15,7 +15,7 @@
   The remote role is read-only; nothing is ever written there. Locally, the selected tables are DROPPED and replaced.
 
 .EXAMPLE
-  ./sync-app-tables.ps1                          # backup + restore the 9 app tables (asks before replacing)
+  ./sync-app-tables.ps1                          # backup + restore the 10 app tables (asks before replacing)
 .EXAMPLE
   ./sync-app-tables.ps1 -Mode backup             # dump only
 .EXAMPLE
@@ -28,8 +28,8 @@ param(
   [ValidateSet('full', 'backup', 'restore')]
   [string]$Mode = 'full',
 
-  # Tables read by backend/app/queries. onu_pon_1d (ml input, 133 GB) is deliberately not included.
-  [string[]]$Tables = @('device', 'intf', 'intf_rev', 'device_uptime', 'ponport', 'ponport_rev', 'board', 'odn_onu', 'ticket'),
+  # Tables read by backend/app/queries, plus device_reboot_event (reboot history). onu_pon_1d (ml input, 133 GB) is deliberately not included.
+  [string[]]$Tables = @('device', 'intf', 'intf_rev', 'device_uptime', 'ponport', 'ponport_rev', 'board', 'odn_onu', 'ticket', 'device_reboot_event'),
 
   # Backup to restore in -Mode restore (directory name under postgres/.sync). Default: the newest one.
   [string]$From,

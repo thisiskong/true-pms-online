@@ -9,6 +9,7 @@ import { fmtTime, num } from "../../lib/format";
 import { DataTable, type Column } from "../DataTable";
 import { Modal } from "../Modal";
 import { Card, cx, Empty, ErrorBox, inputCls, Spinner, StatusBadge } from "../ui";
+import { FiberCard } from "../fiber/FiberCard";
 import { REV_COLS } from "./InterfaceTable";
 
 const COLUMNS: Column<PonPort>[] = [
@@ -17,7 +18,6 @@ const COLUMNS: Column<PonPort>[] = [
   { key: "ifoper", header: "Oper", sortable: true, render: (r) => <StatusBadge value={r.ifoper} /> },
   { key: "ifadmin", header: "Admin", sortable: true, render: (r) => <StatusBadge value={r.ifadmin} /> },
   { key: "onu_count", header: "Subscribers / available", sortable: true, render: (r) => <Usage used={r.onu_count} cap={r.onu_capacity} /> },
-  { key: "iftype", header: "Type", sortable: true, render: (r) => <span className="text-zinc-500">{r.iftype ?? "—"}</span> },
   { key: "ifspeed", header: "Speed", sortable: true, render: (r) => r.speed_text ?? "—" },
   { key: "l1sp", header: "L1SP", sortable: true, render: (r) => <span className="font-mono text-xs">{r.l1sp || "—"}</span> },
   { key: "l1_max_bw", header: "L1 max DL / UL", sortable: true, render: (r) => r.l1_dl_max_bw == null && r.l1_ul_max_bw == null ? "—" : `${r.l1_dl_max_bw ?? "?"} / ${r.l1_ul_max_bw ?? "?"}` },
@@ -64,7 +64,7 @@ const SORT_VALUE: Record<string, (r: PonPort) => SortVal> = {
   ponport: (r) => r.ponport, ifname: (r) => r.ifname,
   ifoper: (r) => r.ifoper, ifadmin: (r) => r.ifadmin,
   onu_count: (r) => (r.onu_capacity ? r.onu_count / r.onu_capacity : r.onu_count ? r.onu_count / 1e6 : null),
-  iftype: (r) => r.iftype, ifspeed: (r) => r.ifspeed, l1sp: (r) => r.l1sp || null,
+ifspeed: (r) => r.ifspeed, l1sp: (r) => r.l1sp || null,
   l1_max_bw: (r) => r.l1_dl_max_bw, bw_remaining: (r) => bw(r.dl_bw_remaining),
   optic_class: (r) => opticLabel(r), lastseen: (r) => r.lastseen,
 };
@@ -132,7 +132,7 @@ const dbm = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(1))
 const ONU_COLS: Column<OnuRow>[] = [
   { key: "score", sortable: true, header: "Score", render: (r) => (
     <span className="inline-flex items-center gap-1">
-      <ScoreChip score={r.f?.score} conf={r.f?.conf} />
+      <ScoreChip score={r.f?.score} conf={r.f?.conf} showLowConf />
       {r.f?.hw_flag && <span className="rounded bg-sky-50 px-1 text-[10px] font-semibold text-sky-700" title="ONU hardware reading out of range">HW</span>}
     </span>
   ) },
@@ -308,45 +308,46 @@ function PonPortModal({ deviceId, port, onClose }: { deviceId: number; port: Pon
   );
 }
 
-type FiberPorts = { date: string; items: Record<string, { n_onu: number; n_bad: number; min_score: number | null }> };
+/** Oper filter value for "enabled but not up" (any non-up oper status on an admin-up port). */
+const FAULTY = "__faulty";
+const isDisabled = (p: PonPort) => !!p.ifadmin && p.ifadmin !== "up";
+const isFaulty = (p: PonPort) => p.ifoper !== "up" && !isDisabled(p);
 
-/** Fiber-score summary for this OLT's PON ports (latest daily run): bad ONUs, affected ports, worst score. */
-function FiberCard({ data, loading }: { data: FiberPorts | undefined; loading: boolean }) {
-  const ports = Object.values(data?.items ?? {});
-  const scored = ports.reduce((a, p) => a + p.n_onu, 0);
-  const bad = ports.reduce((a, p) => a + p.n_bad, 0);
-  const affected = ports.filter((p) => p.n_bad > 0).length;
-  const scores = ports.map((p) => p.min_score).filter((s): s is number => s != null);
-  const worst = scores.length ? Math.min(...scores) : null;
-  const share = scored ? (bad / scored) * 100 : 0;
+/** PON ports: how many are up, which are down (admin-disabled ones apart), and the optic classes fitted. */
+function PortsCard({ items, byClass, oper, onOper }: {
+  items: PonPort[]; byClass: [string, number][]; oper: string; onOper: (o: string) => void;
+}) {
+  const total = items.length;
+  const up = items.filter((p) => p.ifoper === "up").length;
+  // Admin down = switched off on purpose; only admin-up ports that are not up are a fault.
+  const disabled = items.filter((p) => p.ifoper !== "up" && isDisabled(p)).length;
+  const faulty = items.filter(isFaulty);
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-sm"
-      title={`ONUs scored ${BAD_SCORE} or below count as bad. Scores come from the daily fiber-score batch, not live data.`}>
+    <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
       <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
-        <span>Fiber score{data ? <span className="text-zinc-400" title={runLabel(data.date)}> · {runShort(data.date)}</span> : null}</span>
-        {scored > 0 && <Link to="?tab=fiber" className="font-medium text-zinc-500 hover:text-zinc-900">Details →</Link>}
+        <span>PON ports</span>
+        {faulty.length > 0 && (
+          <button type="button" onClick={() => onOper(oper === FAULTY ? "" : FAULTY)}
+            className="font-medium text-zinc-500 hover:text-zinc-900">{oper === FAULTY ? "Show all" : "Show down →"}</button>
+        )}
       </div>
-      {loading ? (
-        <div className="mt-2"><Spinner /></div>
-      ) : !scored ? (
-        <div className="mt-1 text-sm text-zinc-400">No fiber scores for this OLT</div>
-      ) : (
-        <>
-          <div className="mt-0.5 flex items-baseline gap-2">
-            <span className={cx("text-xl font-semibold tabular-nums", bad ? "text-red-600" : "text-zinc-900")}>{num(bad)}</span>
-            <span className="text-sm text-zinc-500">bad ONU{bad === 1 ? "" : "s"}</span>
-            <span className="text-sm font-medium tabular-nums text-zinc-500">{share < 1 && bad ? share.toFixed(1) : Math.round(share)}%</span>
-          </div>
-          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-100">
-            <div className={cx("h-full rounded-full", share >= 20 ? "bg-red-600" : share >= 5 ? "bg-orange-500" : "bg-amber-400")}
-              style={{ width: `${bad ? Math.max(share, 2) : 0}%` }} />
-          </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-400">
-            <span>of {num(scored)} scored · {affected} of {ports.length} port{ports.length === 1 ? "" : "s"} affected · worst</span>
-            <ScoreChip score={worst} />
-          </div>
-        </>
-      )}
+      <div className="mt-0.5 flex items-baseline gap-2">
+        <span className="text-xl font-semibold tabular-nums text-zinc-900">{num(up)}<span className="text-zinc-400"> / {num(total)}</span></span>
+        <span className="text-sm text-zinc-500">up</span>
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px]">
+        <span className="text-zinc-400">Optic class</span>
+        {byClass.map(([k, v]) => {
+          const known = !["unknown", "no optic"].includes(k) && !k.startsWith("combo, class");
+          return (
+            <span key={k} className={cx("rounded px-1.5 py-px font-medium tabular-nums ring-1 ring-inset",
+              known ? "bg-zinc-50 text-zinc-700 ring-zinc-200" : "bg-amber-50 text-amber-700 ring-amber-600/20")}>
+              {k} <span className="font-normal opacity-60">{v}</span>
+            </span>
+          );
+        })}
+        {disabled > 0 && <span className="ml-auto text-zinc-400">{disabled} disabled</span>}
+      </div>
     </div>
   );
 }
@@ -359,11 +360,10 @@ export function PonPortPanel({ deviceId }: { deviceId: number }) {
 
   const items = useMemo(() => q.data?.items ?? [], [q.data]);
   const byOper = useMemo(() => count(items, (p) => p.ifoper), [items]);
-  const byType = useMemo(() => count(items, (p) => p.iftype), [items]);
   const byClass = useMemo(() => count(items, opticLabel), [items]);
   const filtered = useMemo(() => {
     const t = text.trim().toLowerCase();
-    return items.filter((p) => (!oper || p.ifoper === oper) &&
+    return items.filter((p) => (!oper || (oper === FAULTY ? isFaulty(p) : p.ifoper === oper)) &&
       (!t || [p.ponport, p.ifname, p.ifalias, p.l1sp].some((v) => v?.toLowerCase().includes(t))));
   }, [items, oper, text]);
   const table = useSort(filtered, SORT_VALUE, "ponport", ["onu_count", "ifspeed", "l1_max_bw", "bw_remaining", "lastseen"]);
@@ -396,19 +396,10 @@ export function PonPortPanel({ deviceId }: { deviceId: number }) {
   const withCap = items.filter((p) => p.onu_capacity);
   const capTotal = withCap.reduce((a, p) => a + (p.onu_capacity ?? 0), 0);
   const subsOnCap = withCap.reduce((a, p) => a + p.onu_count, 0);
-  const tiles: [string, number, string][] = [
-    ["Total PON ports", items.length, ""],
-  ];
-
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        {tiles.map(([k, v, c]) => (
-          <div key={k} className="rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
-            <div className="text-xs text-zinc-500">{k}</div>
-            <div className={cx("mt-0.5 text-xl font-semibold tabular-nums text-zinc-900", c)}>{num(v)}</div>
-          </div>
-        ))}
+        <PortsCard items={items} byClass={byClass} oper={oper} onOper={setOper} />
         <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-sm"
           title="Available = sum of each port's split ratio (odn_onu.splitratio); ports without subscriber records are not counted">
           <div className="text-xs text-zinc-500">Subscribers (ONUs)</div>
@@ -427,11 +418,6 @@ export function PonPortPanel({ deviceId }: { deviceId: number }) {
         </div>
         <FiberCard data={fiber.data} loading={fiber.isLoading} />
       </div>
-      <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-zinc-500">
-        <span>Types: {byType.map(([k, v]) => `${k} (${v})`).join(", ")}</span>
-        <span>Optic class: {byClass.map(([k, v]) => `${k} (${v})`).join(", ")}</span>
-      </div>
-
       <Card bodyClass="p-4">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <input className={cx(inputCls, "max-w-xs")} placeholder="Filter port, name, description, L1SP" value={text} onChange={(e) => setText(e.target.value)} />

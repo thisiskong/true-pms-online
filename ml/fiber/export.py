@@ -33,7 +33,10 @@ ONU_COLUMNS = """
   onu_rxpwr::double as onu_rxpwr, onu_txpwr::double as onu_txpwr, onu_current::double as onu_current,
   onu_voltage::double as onu_voltage, onu_temp::double as onu_temp,
   onu_in_biperr::double as onu_in_biperr, onu_out_biperr::double as onu_out_biperr,
-  radius_lostcarrier::double as radius_lostcarrier
+  radius_lostcarrier::double as radius_lostcarrier,
+  radius_sesstimeout::double as radius_sesstimeout, radius_userrequest::double as radius_userrequest,
+  radius_idletimeout::double as radius_idletimeout, radius_nasrequest::double as radius_nasrequest,
+  radius_adminreset::double as radius_adminreset, radius_porterror::double as radius_porterror
 """
 
 # Fallback queries, run inside Postgres with postgres_query().
@@ -45,7 +48,13 @@ QUERIES = {
            onu_current::double precision as onu_current, onu_voltage::double precision as onu_voltage,
            onu_temp::double precision as onu_temp,
            onu_in_biperr::double precision as onu_in_biperr, onu_out_biperr::double precision as onu_out_biperr,
-           radius_lostcarrier::double precision as radius_lostcarrier
+           radius_lostcarrier::double precision as radius_lostcarrier,
+           radius_sesstimeout::double precision as radius_sesstimeout,
+           radius_userrequest::double precision as radius_userrequest,
+           radius_idletimeout::double precision as radius_idletimeout,
+           radius_nasrequest::double precision as radius_nasrequest,
+           radius_adminreset::double precision as radius_adminreset,
+           radius_porterror::double precision as radius_porterror
     from onu_pon_1d
     where tstamp >= date '{day}' and tstamp < date '{day}' + 1
   """,

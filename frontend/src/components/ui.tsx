@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import { Link } from "react-router";
 
 export function cx(...c: (string | false | null | undefined)[]): string {
   return c.filter(Boolean).join(" ");
@@ -17,6 +18,25 @@ export function Card({ title, actions, children, className, bodyClass }: {
       )}
       <div className={cx("px-5 pb-5 pt-3", bodyClass)}>{children}</div>
     </section>
+  );
+}
+
+/** Page breadcrumb trail, shared so every page's trail looks and sits the same. The last item is the current page. */
+export function Breadcrumb({ items }: { items: { label: ReactNode; to?: string; mono?: boolean }[] }) {
+  return (
+    <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-sm text-zinc-500">
+      {items.map((it, i) => {
+        const last = i === items.length - 1;
+        return (
+          <Fragment key={i}>
+            {i > 0 && <span aria-hidden className="text-zinc-300">›</span>}
+            {it.to && !last
+              ? <Link to={it.to} className={cx("hover:text-zinc-900", it.mono && "font-mono")}>{it.label}</Link>
+              : <span aria-current={last ? "page" : undefined} className={cx("text-zinc-900", it.mono && "font-mono")}>{it.label}</span>}
+          </Fragment>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -61,11 +81,27 @@ export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?
   return <span className={cx("inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium", tones[tone])}>{children}</span>;
 }
 
+// Loading icon: an 8x6 pixel runner, four frames shown in turn by CSS (.pixel-run-f* in index.css). "X" = filled pixel.
+// Frames: stride, landing (body dips a pixel), passing, push-off.
+const RUN_FRAMES = [
+  ["....XX..", "..XXXX..", "...XX...", "..X..X..", ".X....X.", "X......X"],
+  ["........", "....XX..", "..XXXX..", "...XX...", "..XX.X..", "..X..X.."],
+  ["....XX..", "...XXXX.", "...XX...", "...XX...", "...X.X..", "...X..X."],
+  ["....XX..", "..XXXX..", "...XX...", "...X.XX.", "..X.....", ".X......"],
+];
+const RUN_RECTS = RUN_FRAMES.map((rows) =>
+  rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === "X" ? [[x, y]] : []))),
+);
+
 export function Spinner({ className }: { className?: string }) {
   return (
-    <svg className={cx("size-4 animate-spin text-zinc-500", className)} viewBox="0 0 24 24" fill="none" aria-label="loading">
-      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeOpacity="0.2" strokeWidth="3" />
-      <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    <svg className={cx("pixel-run size-4 text-zinc-500", className)} viewBox="0 0 8 6" shapeRendering="crispEdges"
+      role="img" aria-label="loading">
+      {RUN_RECTS.map((rects, i) => (
+        <g key={i} className={`pixel-run-f${i}`} fill="currentColor">
+          {rects.map(([x, y]) => <rect key={`${x},${y}`} x={x} y={y} width="1" height="1" />)}
+        </g>
+      ))}
     </svg>
   );
 }

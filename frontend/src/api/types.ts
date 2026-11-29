@@ -34,6 +34,29 @@ export interface Uptime {
   last_ping_rtt_ms: number | null;
 }
 
+export interface RebootEvent {
+  boot_time: string;        // when the device came up
+  detected_at: string;      // when the poller noticed (can be days later)
+  method: string;
+  method_text: string;
+  suspected: boolean;
+  ran_seconds: number | null; // since the previous reboot; null for the first on record
+  ran_text: string | null;
+}
+
+export interface RebootHistory {
+  device_id: number;
+  ip: string | null;
+  available: boolean;
+  history_from: string | null;
+  total: number;
+  counts: { "24h": number; "7d": number; "30d": number; "90d": number };
+  max_in_24h_30d: number;
+  flag: "boot_loop" | "frequent" | null;
+  items: RebootEvent[];     // newest first
+  truncated: boolean;
+}
+
 export interface Device {
   id: number;
   name: string | null;
@@ -235,8 +258,44 @@ export interface ChatModels {
 }
 
 export interface Meta {
+  chat_provider: string;
   chat_model: string;
   chat_configured: boolean;
+  version: string | null;
+  /** MCP endpoint has tokens configured (it is off otherwise). */
+  mcp_enabled: boolean;
+  /** Date (the Sunday) of the newest fiber score run, e.g. "2026-11-22". */
+  fiber_latest_run: string | null;
+  fiber_runs: number;
+  tickets_from: string | null;
+  tickets_to: string | null;
+}
+
+export interface UserPrefs {
+  chatModel: string | null;
+  startPage: string;
+  fiberTreeSort: "worst" | "port";
+}
+
+/** An MCP API key as listed: the secret itself is only returned once, by createMcpKey. */
+export interface McpKey {
+  id: string;
+  name: string;
+  /** First 8 characters of the key, to tell keys apart. */
+  prefix: string;
+  created: string;
+  last_used: string | null;
+}
+
+/** GET /api/me. No sign-in yet: always the configured default user (saved in backend/data/users/<id>.json). */
+export interface Me {
+  id: string;
+  name: string;
+  email: string | null;
+  prefs: UserPrefs;
+  mcp_keys: McpKey[];
+  authenticated: boolean;
+  max_keys: number;
 }
 
 /** GET /api/access/{accessid}: one subscriber by access id (circuit number). */
@@ -283,6 +342,20 @@ export interface AccessLookup {
     peer_delta_l2: number | null;
     hw_flag: boolean | null;
   } | null;
+  /** Optic class of the subscriber's PON port, classified like the PON port tab. */
+  optic: {
+    optic_class: string | null;
+    optic_tech: string | null;
+    optic_class_source: "moduleclass" | "vendorpn" | null;
+    /** "port" = live ponport row; "inventory" = odn_onu copy (port not found). */
+    from: "port" | "inventory";
+    port_moduleclass: string | null;
+    port_vendorpn: string | null;
+    inventory_moduleclass: string | null;
+    inventory_class: string | null;
+    /** Inventory and live port both give a class and they differ. */
+    mismatch: boolean;
+  };
   /** Why `fiber` is null (not in the ODN inventory, or no optical readings in the run window). */
   fiber_note: string | null;
   tickets: {

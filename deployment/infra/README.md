@@ -28,7 +28,7 @@ DSN: `postgresql://pms:<pw>@localhost:15432/pmsonline`
 
 ## Copy the app tables from the remote pmsonline
 
-`sync-app-tables.ps1` backs up the 9 tables the backend reads (`device`, `intf`, `intf_rev`, `device_uptime`, `ponport`, `ponport_rev`, `board`, `odn_onu`, `ticket`; about 13 GB, `onu_pon_1d` excluded) from the remote `pmsonline` and restores them into the local `postgres`. It needs the VPN for the backup step.
+`sync-app-tables.ps1` backs up the 9 tables the backend reads (`device`, `intf`, `intf_rev`, `device_uptime`, `ponport`, `ponport_rev`, `board`, `odn_onu`, `ticket`) plus `device_reboot_event` (reboot history; about 13 GB in all, `onu_pon_1d` excluded) from the remote `pmsonline` and restores them into the local `postgres`. It needs the VPN for the backup step.
 
 ```powershell
 cd deployment/infra

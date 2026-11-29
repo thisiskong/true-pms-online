@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 .env
 .pytest_cache/
+# per-user profile files (app/users/store.py)
+data/

@@ -20,6 +20,10 @@ All timestamps are Asia/Bangkok local time (UTC+07:00).
 - uptime (interval), last_reboot_at, last_ping_success_at, last_ping_rtt_ms, polled_at,
   poll_method (engine_oids | nokia_altiplano). Many devices (e.g. most CPEs) have no uptime row.
 
+## device_reboot_event  (joined to device by ip) — reboot history since recording started (see get_device_reboots)
+- boot_time (when it came up), detected_at (when the poller noticed; can be days later), detection_method
+  (engine_boots | boot_datetime | sys_uptime). One reboot can be recorded several times: count distinct boot_time.
+
 ## intf  (~2.8M rows) — current interface state
 - id = "<device_id>.<ifindex>"; device_id -> device.id
 - ifname, ifalias (description), ifdescr, iftype, ifspeed (bit/s), ifadmin, ifoper (up, down, lowerLayerDown, dormant, notPresent)
@@ -34,7 +38,8 @@ All timestamps are Asia/Bangkok local time (UTC+07:00).
 ## odn_onu  (~3.4M rows) — subscriber ONUs and their ODN path
 - accessid: access id / circuit number of the subscriber (unique, usually 10 digits, e.g. 9605163336)
 - device (OLT name = device.name), ponport (e.g. "0-0-2-13"), ontid; devicesn = ONU serial
-- l1name/l2name: L1 and L2 splitters; l1ratio/l2ratio/splitratio; l1len/l2len/dropwire (m); ranging (m)
+- l1name/l2name: L1 and L2 splitters; l1ratio/l2ratio/splitratio; l1len/l2len: fiber length (m) OLT->L1 and L1->L2,
+  ESTIMATED upstream from ONU ranging readings, one value per L2 (not surveyed); dropwire (m, rarely filled); ranging (m, OLT-measured distance, rarely filled here)
 - look up one subscriber with find_by_accessid
 
 ## ticket  (~1M rows, historical extract — check data_from/data_to) — subscriber trouble tickets

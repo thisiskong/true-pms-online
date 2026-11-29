@@ -28,7 +28,16 @@ function caps(o: OnuScore): string[] {
 }
 
 export function CapNotes({ o, className }: { o: OnuScore; className?: string }) {
-  return <>{caps(o).map((c) => <div key={c} className={cx("rounded-md bg-red-50 px-3 py-1.5 text-xs text-red-700", className)}>Cap applied: {c}</div>)}</>;
+  return (
+    <>
+      {caps(o).map((c) => <div key={c} className={cx("rounded-md bg-red-50 px-3 py-1.5 text-xs text-red-700", className)}>Cap applied: {c}</div>)}
+      {o.rx_med == null && o.score != null && (
+        <div className={cx("rounded-md bg-amber-50 px-3 py-1.5 text-xs text-amber-800", className)}>
+          No Rx readings collected: score uses BIP errors and lost carrier only
+        </div>
+      )}
+    </>
+  );
 }
 
 function SubScore({ label, value, weight, children }: { label: string; value: number | null; weight: number; children: ReactNode }) {

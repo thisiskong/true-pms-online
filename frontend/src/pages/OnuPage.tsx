@@ -4,11 +4,12 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { fiberApi, type OnuHistoryDay, type OnuScore, type OnuScoreRow } from "../api/fiber";
 import { CapNotes, LikelyLocation, OnuFacts, onuPageUrl, SENSITIVITY, useAskAiOnu, WhyScore } from "../components/fiber/OnuSections";
-import { AttributionBadge, BadShare, BAD_SCORE, db, Db, FiberHelpLink, HW_READINGS, runLabel, ScoreChip, scoreTone } from "../components/fiber/score";
-import { Button, Card, cx, Empty, ErrorBox, inputCls, PAGE_CLS, Spinner } from "../components/ui";
+import { AttributionBadge, BadShare, BAD_SCORE, db, Db, FiberHelpLink, NoRx, hasRadius, HW_READINGS, RADIUS_CAUSES, RADIUS_COLORS, runLabel, ScoreChip, scoreTone } from "../components/fiber/score";
+import { Breadcrumb, Button, Card, cx, Empty, ErrorBox, inputCls, PAGE_CLS, Spinner } from "../components/ui";
 
 const RxHistoryChart = lazy(() => import("../components/fiber/FiberCharts").then((m) => ({ default: m.RxHistoryChart })));
 const HwHistoryChart = lazy(() => import("../components/fiber/FiberCharts").then((m) => ({ default: m.HwHistoryChart })));
+const RadiusHistoryChart = lazy(() => import("../components/fiber/FiberCharts").then((m) => ({ default: m.RadiusHistoryChart })));
 
 const RANGES = [["7d", 7], ["14d", 14], ["30d", 30], ["All", 0]] as const;
 
@@ -24,6 +25,8 @@ function RxSection({ history, expected, mae, hwSuspect }: {
   const shown = range ? history.slice(-range) : history;
   const hasHw = shown.some((h) => HW_READINGS.some((r) => h[r.key] != null));
   const hwDays = shown.filter((h) => h.hw_flag).length;
+  const radiusDays = shown.filter(hasRadius).length;
+  const lcDays = shown.filter((h) => (h.lostcarrier ?? 0) > 0).length;
   // Open by default only when the hardware is suspect: for a healthy ONU these are four flat lines.
   const [hwOpen, setHwOpen] = useState(hwSuspect);
   return (
@@ -42,6 +45,25 @@ function RxSection({ history, expected, mae, hwSuspect }: {
         </Suspense>
       ) : <Empty>No daily history in the lake for this ONU.</Empty>}
       <p className="mt-1 text-[11px] text-zinc-400">Green band = expected Rx ± model error ({db(mae, 1)} dB). Red dots = days with BIP errors. Hover a day for its readings.</p>
+      <div className="mt-3 border-t border-zinc-100 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-zinc-600">Sessions ended (RADIUS)
+            <span className="font-normal text-zinc-400"> · record on {radiusDays} of {shown.length} days{lcDays > 0 && <>, lost carrier on {lcDays}</>}</span>
+          </span>
+          <span className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
+            {([["Lost carrier", RADIUS_COLORS.lostcarrier], ["Port error", RADIUS_COLORS.porterror], ["Other causes", RADIUS_COLORS.other]] as const).map(([l, c]) => (
+              <span key={l} className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: c }} />{l}</span>
+            ))}
+            <span className="inline-flex items-center gap-1"><span className="size-2 rounded-full ring-1 ring-zinc-300" />no RADIUS record</span>
+          </span>
+        </div>
+        {radiusDays > 0 ? (
+          <Suspense fallback={<div className="h-[110px]" />}>
+            <RadiusHistoryChart history={shown} />
+          </Suspense>
+        ) : <p className="py-2 text-xs text-zinc-400">No RADIUS record for this ONU in this range (no session events were recorded).</p>}
+        <p className="text-[11px] text-zinc-400">Lost carrier with an Rx dip points to the fiber; with steady Rx it is often the customer's power. Other causes are customer or BRAS events.</p>
+      </div>
       {hasHw && (
         <div className="mt-3 border-t border-zinc-100 pt-2">
           <button type="button" onClick={() => setHwOpen((v) => !v)} aria-expanded={hwOpen}
@@ -68,7 +90,7 @@ function RxSection({ history, expected, mae, hwSuspect }: {
             <table className="w-full text-xs">
               <thead className="sticky top-0 bg-white text-left text-zinc-500">
                 <tr>
-                  {["Date", "Rx dBm", "BIP in", "Lost carrier", ...(hasHw ? HW_READINGS.map((r) => `${r.label} ${r.unit}`) : []), "HW flag"].map((t) => (
+                  {["Date", "Rx dBm", "BIP in", ...RADIUS_CAUSES.map((c) => c.label), ...(hasHw ? HW_READINGS.map((r) => `${r.label} ${r.unit}`) : []), "HW flag"].map((t) => (
                     <th key={t} className="whitespace-nowrap px-2 py-1.5 font-medium">{t}</th>
                   ))}
                 </tr>
@@ -79,7 +101,12 @@ function RxSection({ history, expected, mae, hwSuspect }: {
                     <td className="px-2 py-1">{h.date}</td>
                     <td className={cx("px-2 py-1", h.rx != null && h.rx < SENSITIVITY && "font-semibold text-red-600")}>{db(h.rx, 1)}</td>
                     <td className={cx("px-2 py-1", (h.bip_in ?? 0) > 0 && "text-red-600")}>{h.bip_in?.toLocaleString() ?? "n/a"}</td>
-                    <td className="px-2 py-1">{h.lostcarrier ?? "n/a"}</td>
+                    {RADIUS_CAUSES.map((c) => (
+                      <td key={c.key} className={cx("px-2 py-1", !hasRadius(h) ? "text-zinc-300" : c.key === "lostcarrier" && (h.lostcarrier ?? 0) > 0 && "font-semibold text-orange-600")}
+                        title={hasRadius(h) ? undefined : "No RADIUS record that day"}>
+                        {hasRadius(h) ? (h[c.key] ?? 0) : "—"}
+                      </td>
+                    ))}
                     {hasHw && HW_READINGS.map((r) => (
                       <td key={r.key} className={cx("px-2 py-1", hwOut(r.key, h[r.key]) && "font-semibold text-violet-700")}>
                         {h[r.key] == null ? "—" : h[r.key]!.toFixed(r.digits)}
@@ -128,8 +155,8 @@ function Siblings({ deviceId, o, date }: { deviceId: number; o: OnuScore; date: 
                       ? <><b className="tabular-nums">{r.ontid}</b> <span className="text-[11px] text-orange-700">this ONU</span></>
                       : <Link to={onuPageUrl(deviceId, r.ponport, r.ontid, date)} className="font-medium tabular-nums text-zinc-900 underline-offset-2 hover:underline">{r.ontid}</Link>}
                   </td>
-                  <td className="px-3 py-1.5"><ScoreChip score={r.score} conf={r.conf} /></td>
-                  <td className={cx("px-3 py-1.5 tabular-nums", r.rx_med != null && r.rx_med < SENSITIVITY && "font-semibold text-red-600")}>{db(r.rx_med, 1)}</td>
+                  <td className="px-3 py-1.5"><ScoreChip score={r.score} conf={r.conf} showLowConf /></td>
+                  <td className={cx("px-3 py-1.5 tabular-nums", r.rx_med != null && r.rx_med < SENSITIVITY && "font-semibold text-red-600")}>{r.rx_med == null ? <NoRx /> : db(r.rx_med, 1)}</td>
                   <td className="px-3 py-1.5 tabular-nums text-zinc-500">{db(r.expected_rx, 1)}</td>
                   <td className="px-3 py-1.5"><Db v={r.excess_loss} unit={false} /></td>
                   <td className="px-3 py-1.5"><Db v={r.peer_delta_l2} signed unit={false} /></td>
@@ -194,12 +221,12 @@ export function OnuPage() {
 
   return (
     <div className={PAGE_CLS}>
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-sm text-zinc-500">
-        <Link to="/devices" className="hover:text-zinc-900">Devices</Link><span aria-hidden>›</span>
-        <Link to={`/devices/${deviceId}`} className="font-mono hover:text-zinc-900">{o?.device ?? deviceId}</Link><span aria-hidden>›</span>
-        <Link to={`/devices/${deviceId}?tab=fiber${date ? `&date=${date}` : ""}`} className="hover:text-zinc-900">Fiber health</Link><span aria-hidden>›</span>
-        <span className="font-mono text-zinc-900">ONU {ponport} : {ontid}</span>
-      </nav>
+      <Breadcrumb items={[
+        { label: "Devices", to: "/devices" },
+        { label: o?.device ?? deviceId, to: `/devices/${deviceId}`, mono: true },
+        { label: "Fiber health", to: `/devices/${deviceId}?tab=fiber${date ? `&date=${date}` : ""}` },
+        { label: `ONU ${ponport} : ${ontid}`, mono: true },
+      ]} />
 
       {!valid && <Card><Empty>This link needs pon and ont, e.g. /devices/{"{id}"}/onu?pon=0/2/5&amp;ont=12</Empty></Card>}
       {q.isLoading && <div className="flex justify-center p-10"><Spinner className="size-6" /></div>}

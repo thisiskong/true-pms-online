@@ -265,6 +265,12 @@ async def suspects(
           "total": len(sel), "facets": facets}
 
 
+# RADIUS session-termination causes per day besides lostcarrier (clean_onu passes them through from onu_pon_1d).
+# NULL = no RADIUS record for the ONU that day, not 0. Partitions cleansed before 2026-11-28 lack them: read as NULL.
+RADIUS_CAUSES = ("sesstimeout", "userrequest", "idletimeout", "nasrequest", "adminreset", "porterror")
+RADIUS_CAUSE_COLS = ", ".join(RADIUS_CAUSES)
+
+
 async def suspect_keys(run: Run) -> dict[str, set[str]]:
   out = {}
   for level, col in (("device", "device"), ("l1", "l1name"), ("l2", "l2name")):
@@ -281,6 +287,8 @@ async def device_name(device_id: int) -> str | None:
 
 ATT_COLS = (("l2", "att_l2"), ("l1", "att_l1"), ("device", "att_device"), ("drop", "att_drop"), ("onu_hw", "att_hw"))
 PORT_ORDER = "list_transform(string_split(ponport, '-'), lambda x: try_cast(x AS BIGINT))"
+LOW_CONF = 0.5  # below this the UI draws the score chip hollow (frontend ScoreChip)
+FEW_DAYS = 4    # a low-confidence ONU seen on fewer days than this is counted as "seen on few days"
 
 
 async def device_tree(date: str | None, device_id: int) -> dict[str, Any] | None:
@@ -324,6 +332,27 @@ async def device_tree(date: str | None, device_id: int) -> dict[str, Any] | None
     [name],
   )
   ps = {(r["ponport"], r["l1name"]): r for r in port_stats}
+  # Score spread over the whole OLT (not capped by MAX_TREE_NODES): ONUs per score 0..10, and how many are low-confidence.
+  hist_rows = await _query(
+    f"""SELECT least(greatest(round(score), 0), 10)::INT AS s, count(*) AS n, count(*) FILTER (WHERE conf < ?) AS n_low,
+      count(*) FILTER (WHERE rx_med IS NULL) AS n_no_rx,
+      count(*) FILTER (WHERE conf < ? AND bad) AS n_low_bad,
+      count(*) FILTER (WHERE conf < ? AND days_obs < ?) AS n_low_few
+    FROM read_parquet('{_sql_path(run.scores)}') WHERE device = ? GROUP BY 1""",
+    [LOW_CONF, LOW_CONF, LOW_CONF, FEW_DAYS, name],
+  )
+  score_hist, score_hist_low_conf, n_unscored = [0] * 11, [0] * 11, 0
+  # No Rx readings at all: power, excess loss and the Rx trend are missing, so the score rests on BIP (and lost carrier).
+  n_no_rx = sum(r["n_no_rx"] for r in hist_rows)
+  # How much low confidence matters: how many bad ONUs rest on partial data, and how many were seen on few days.
+  n_low_conf_bad = sum(r["n_low_bad"] for r in hist_rows)
+  n_low_conf_few_days = sum(r["n_low_few"] for r in hist_rows)
+  for r in hist_rows:
+    if r["s"] is None:
+      n_unscored += r["n"]
+    else:
+      score_hist[r["s"]] += r["n"]
+      score_hist_low_conf[r["s"]] += r["n_low"]
   items = []
   for k, p in ports.items():
     s = ps.get(k, {})
@@ -336,6 +365,9 @@ async def device_tree(date: str | None, device_id: int) -> dict[str, Any] | None
     "date": run.iso, "device": name, "device_id": device_id, "device_suspect": name in keys["device"],
     "n_onu": n_onu, "n_bad": n_bad, "n_ports": len(items),
     "n_suspect_l1": sum(p["suspect"] for p in items), "n_suspect_l2": sum(x["suspect"] for p in items for x in p["l2"]),
+    "score_hist": score_hist, "score_hist_low_conf": score_hist_low_conf, "n_low_conf": sum(score_hist_low_conf),
+    "n_unscored": n_unscored, "n_no_rx": n_no_rx, "n_low_conf_bad": n_low_conf_bad,
+    "n_low_conf_few_days": n_low_conf_few_days, "few_days_below": FEW_DAYS, "low_conf_below": LOW_CONF,
     "items": items, "truncated": len(rows) >= MAX_TREE_NODES,
   }
 
@@ -366,7 +398,7 @@ ONU_SORT = {
 
 async def device_onus(
   date: str | None, device_id: int, ponport: str | None, l1name: str | None, l2name: str | None,
-  max_score: int | None, sort: str, order: str, page: int, size: int,
+  max_score: int | None, sort: str, order: str, page: int, size: int, attributed_to: str | None = None,
 ) -> dict[str, Any] | None:
   name = await device_name(device_id)
   if name is None:
@@ -380,6 +412,9 @@ async def device_onus(
   if max_score is not None:
     where.append("score <= ?")
     params.append(max_score)
+  if attributed_to:
+    where += ["bad", "attributed_to = ?"]
+    params.append(attributed_to)
   w = " AND ".join(where)
   src = f"read_parquet('{_sql_path(run.scores)}')"
   direction = "DESC" if order == "desc" else "ASC"
@@ -492,8 +527,9 @@ async def onu_detail(date: str | None, device_id: int, ponport: str, ontid: str)
   if lake.is_dir() and any(lake.glob("date=*/*.parquet")):
     history = await _query(
       f"""SELECT date, round(rx, 2) AS rx, bip_in, lostcarrier, hw_flag,
-        round(tx, 2) AS tx, round(voltage, 3) AS voltage, round(temp, 1) AS temp, round(current, 2) AS current
-      FROM read_parquet('{_sql_path(lake)}/date=*/*.parquet', hive_partitioning = true)
+        round(tx, 2) AS tx, round(voltage, 3) AS voltage, round(temp, 1) AS temp, round(current, 2) AS current,
+        {RADIUS_CAUSE_COLS}
+      FROM read_parquet('{_sql_path(lake)}/date=*/*.parquet', hive_partitioning = true, union_by_name = true)
       WHERE device = ? AND ponport = ? AND ontid = ? AND date <= ?::DATE ORDER BY date DESC LIMIT 30""",
       [name, ponport, ontid, run.iso],
     )

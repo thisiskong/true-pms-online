@@ -92,6 +92,29 @@ class Uptime(BaseModel):
   last_ping_rtt_ms: float | None
 
 
+class RebootEvent(BaseModel):
+  boot_time: datetime              # when the device came up
+  detected_at: datetime            # when the poller noticed (can be days later)
+  method: str                      # engine_boots | boot_datetime | sys_uptime | ...
+  method_text: str
+  suspected: bool
+  ran_seconds: int | None          # time since the previous reboot; None for the first one on record
+  ran_text: str | None
+
+
+class RebootHistory(BaseModel):
+  device_id: int
+  ip: str | None
+  available: bool                  # False when the database has no reboot history table
+  history_from: datetime | None    # reboots before this are unknown
+  total: int
+  counts: dict[str, int]           # reboots in the last 24h, 7d, 30d, 90d (by boot time)
+  max_in_24h_30d: int              # most reboots inside any 24 hours of the last 30 days
+  flag: str | None                 # "boot_loop" | "frequent" | None
+  items: list[RebootEvent]         # newest first
+  truncated: bool
+
+
 class Device(BaseModel):
   id: int
   name: str | None

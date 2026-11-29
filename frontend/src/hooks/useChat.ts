@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { getPref, usePref } from "../lib/prefs";
 
 export interface ToolPart {
   kind: "tool";
@@ -106,31 +107,10 @@ function applyEvent(msg: ChatMessage, ev: ServerEvent): ChatMessage {
   return { ...msg, parts };
 }
 
-const MODEL_KEY = "pms.chat.model";
-
-function loadModel(): string | null {
-  try {
-    return localStorage.getItem(MODEL_KEY);
-  } catch {
-    return null;
-  }
-}
-
 export function useChat() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  // Selected model id; null = server default. Remembered per browser.
-  const [model, setModelState] = useState<string | null>(loadModel);
-  const modelRef = useRef(model);
-  const setModel = useCallback((m: string | null) => {
-    modelRef.current = m;
-    setModelState(m);
-    try {
-      if (m) localStorage.setItem(MODEL_KEY, m);
-      else localStorage.removeItem(MODEL_KEY);
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
+  // Selected model id; null = server default. A shared preference, also set from the profile menu.
+  const [model, setModel] = usePref("chatModel");
   const [busy, setBusy] = useState(false);
   const sessionRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -151,7 +131,7 @@ export function useChat() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionRef.current, message, device_id: deviceId ?? null, model: modelRef.current }),
+        body: JSON.stringify({ session_id: sessionRef.current, message, device_id: deviceId ?? null, model: getPref("chatModel") }),
         signal: ctrl.signal,
       });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);

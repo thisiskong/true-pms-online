@@ -1,49 +1,19 @@
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment } from "react";
 import { Link, useLocation } from "react-router";
 import { isActive, type NavGroup } from "./nav";
 import { cx } from "./ui";
+import { useDropdown } from "./useDropdown";
 
 /** Top-menu group: a button that opens a panel of links on click (not hover). */
 export function NavMenu({ group }: { group: NavGroup }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const panelId = useId();
+  const { open, root, buttonProps, panelProps } = useDropdown();
   const { pathname } = useLocation();
   const groupActive = group.items.some((i) => isActive(i, pathname));
-
-  // Close on navigation.
-  useEffect(() => setOpen(false), [pathname]);
-
-  // Close on outside click / Escape.
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); button.current?.focus(); } };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [open]);
-
-  const links = () => Array.from(root.current?.querySelectorAll<HTMLAnchorElement>("[data-navitem]") ?? []);
-  const focusAt = (i: number) => { const l = links(); l[(i + l.length) % l.length]?.focus(); };
-
-  const onButtonKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); requestAnimationFrame(() => focusAt(0)); }
-  };
-  const onPanelKey = (e: KeyboardEvent) => {
-    const l = links(), i = l.indexOf(document.activeElement as HTMLAnchorElement);
-    if (e.key === "ArrowDown") { e.preventDefault(); focusAt(i + 1); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); focusAt(i - 1); }
-    else if (e.key === "Home") { e.preventDefault(); focusAt(0); }
-    else if (e.key === "End") { e.preventDefault(); focusAt(-1); }
-  };
 
   let lastSection: string | undefined;
   return (
     <div ref={root} className="relative">
-      <button ref={button} type="button" aria-haspopup="true" aria-expanded={open} aria-controls={panelId}
-        onClick={() => setOpen((o) => !o)} onKeyDown={onButtonKey}
+      <button {...buttonProps}
         className={cx("inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
           groupActive || open ? "bg-zinc-100 text-zinc-900" : "text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900")}>
         {group.label}
@@ -53,7 +23,7 @@ export function NavMenu({ group }: { group: NavGroup }) {
       </button>
 
       {open && (
-        <div id={panelId} onKeyDown={onPanelKey}
+        <div {...panelProps}
           className="fixed inset-x-2 top-14 z-30 mt-1 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:w-[380px]">
           {group.items.map((item) => {
             const heading = item.section && item.section !== lastSection ? item.section : null;

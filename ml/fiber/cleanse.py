@@ -19,6 +19,17 @@ METRIC_FIELDS = {
   "lostcarrier": "radius_lostcarrier",
 }
 
+# Other RADIUS session-termination causes: passed through unchanged for the ONU page (not used by the score).
+# Null means there was no RADIUS record for that ONU that day, not a count of 0: never coalesce it.
+RADIUS_PASSTHROUGH = {
+  "sesstimeout": "radius_sesstimeout",
+  "userrequest": "radius_userrequest",
+  "idletimeout": "radius_idletimeout",
+  "nasrequest": "radius_nasrequest",
+  "adminreset": "radius_adminreset",
+  "porterror": "radius_porterror",
+}
+
 MODULECLASS_SQL = """
   case
     when moduleclass is null then 'unknown'
@@ -69,6 +80,8 @@ def cleanse_metrics(con, d, cfg, force=False):
     f"coalesce(not ({n} between {lo} and {hi}), false)" for n, (lo, hi) in hw.items()
   )
   dq_cols = ", ".join(f"dq_{n}" for n in METRIC_FIELDS)
+  rad_a = "".join(f", {raw} as {name}" for name, raw in RADIUS_PASSTHROUGH.items())
+  rad_b = "".join(f", {name}" for name in RADIUS_PASSTHROUGH)
   sql = f"""
     with m as (
       select * from read_parquet({sql_path(src)})
@@ -78,12 +91,12 @@ def cleanse_metrics(con, d, cfg, force=False):
       select tstamp, device, ponport, ontid, vendor, model, moduleclass,
              {MODULECLASS_SQL} as moduleclass_n, l1name, l2name,
              onu_voltage < {fix} as fix_voltage,
-             {", ".join(stage_a)}
+             {", ".join(stage_a)}{rad_a}
       from m
     ),
     b as (
       select tstamp, device, ponport, ontid, vendor, model, moduleclass, moduleclass_n, l1name, l2name,
-             fix_voltage, {", ".join(stage_b)}, {dq_cols}
+             fix_voltage, {", ".join(stage_b)}, {dq_cols}{rad_b}
       from a
     )
     select *, ({hw_terms}) as hw_flag

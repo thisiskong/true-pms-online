@@ -1,13 +1,13 @@
 import ReactEChartsCore from "echarts-for-react/lib/core";
 import * as echarts from "echarts/core";
-import { BarChart, LineChart } from "echarts/charts";
+import { BarChart, LineChart, ScatterChart } from "echarts/charts";
 import { GridComponent, MarkAreaComponent, MarkLineComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import { CHART_THEME } from "../../lib/echartsTheme";
 import type { OnuHistoryDay } from "../../api/fiber";
-import { HW_READINGS, scoreTone } from "./score";
+import { hasRadius, HW_READINGS, RADIUS_CAUSES, RADIUS_COLORS, RADIUS_OTHER, scoreTone } from "./score";
 
-echarts.use([BarChart, LineChart, GridComponent, TooltipComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
+echarts.use([BarChart, LineChart, ScatterChart, GridComponent, TooltipComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
 
 const AXIS = { color: "#a1a1aa" };
 /** ONU hardware colour (as the "ONU hardware" attribution and the Hardware row). */
@@ -90,7 +90,8 @@ export function RxHistoryChart({ history, expected, mae, sensitivity = -28, heig
           trigger: "axis",
           formatter: (ps: { axisValue: string; dataIndex: number }[]) => {
             const h = history[ps[0].dataIndex];
-            return `${dayFull(h.date)}<br/>Rx <b>${h.rx ?? "—"}</b> dBm<br/>BIP in ${h.bip_in ?? "n/a"} · lost carrier ${h.lostcarrier ?? "n/a"}` +
+            return `${dayFull(h.date)}<br/>Rx <b>${h.rx ?? "—"}</b> dBm<br/>BIP in ${h.bip_in ?? "n/a"} · ` +
+              (hasRadius(h) ? `lost carrier ${h.lostcarrier ?? 0}` : "no RADIUS record") +
               (h.hw_flag ? `<br/><span style="color:${HW_BAD}">ONU hardware out of range</span>` : "");
           },
         },
@@ -182,6 +183,51 @@ export function HwHistoryChart({ history }: { history: OnuHistoryDay[] }) {
         xAxis: rows.map((r) => r.xAxis),
         yAxis: rows.map((r) => r.yAxis),
         series: rows.map((r) => r.series),
+      }} />
+  );
+}
+
+
+// ---------------------------------------------------------------- RADIUS session terminations
+
+/** Sessions ended per day by cause, aligned day for day with RxHistoryChart. Days without a RADIUS record get a
+ *  hollow marker on the baseline instead of a bar, so "nothing recorded" never looks like a measured zero. */
+export function RadiusHistoryChart({ history, height = 110 }: { history: OnuHistoryDay[]; height?: number }) {
+  const dates = history.map((h) => h.date);
+  const val = (h: OnuHistoryDay, k: (typeof RADIUS_CAUSES)[number]["key"]) => (hasRadius(h) ? (h[k] ?? 0) : null);
+  const other = history.map((h) => (hasRadius(h) ? RADIUS_OTHER.reduce((a, k) => a + (h[k] ?? 0), 0) : null));
+  const bar = (name: string, data: (number | null)[], color: string) => ({
+    type: "bar" as const, name, stack: "r", data, barMaxWidth: 18, itemStyle: { color }, emphasis: { disabled: true },
+  });
+  return (
+    <ReactEChartsCore echarts={echarts} theme={CHART_THEME} style={{ height }} notMerge
+      option={{
+        animation: false,
+        tooltip: {
+          trigger: "axis", axisPointer: { type: "shadow" },
+          formatter: (ps: { dataIndex: number }[]) => {
+            const h = history[ps[0].dataIndex];
+            if (!hasRadius(h)) return `${dayFull(h.date)}<br/><span style="color:#71717a">No RADIUS record</span>`;
+            const rows = RADIUS_CAUSES.map((c) => {
+              const v = h[c.key] ?? 0;
+              const color = c.key === "lostcarrier" ? RADIUS_COLORS.lostcarrier : c.key === "porterror" ? RADIUS_COLORS.porterror : undefined;
+              return v ? `<span${color ? ` style="color:${color}"` : ""}>${c.label} <b>${v}</b></span>` : `<span style="color:#a1a1aa">${c.label} 0</span>`;
+            });
+            return `${dayFull(h.date)} · sessions ended<br/>${rows.join("<br/>")}`;
+          },
+        },
+        grid: { left: PLOT_LEFT, right: PLOT_RIGHT, top: 10, bottom: 24 },
+        xAxis: dayAxis(dates, true),
+        yAxis: { type: "value", min: 0, minInterval: 1, splitNumber: 2, splitLine: SPLIT, axisLabel: AXIS },
+        series: [
+          bar("Lost carrier", history.map((h) => val(h, "lostcarrier")), RADIUS_COLORS.lostcarrier),
+          bar("Port error", history.map((h) => val(h, "porterror")), RADIUS_COLORS.porterror),
+          bar("Other", other, RADIUS_COLORS.other),
+          {
+            type: "scatter" as const, name: "No RADIUS record", symbol: "emptyCircle", symbolSize: 6, silent: true,
+            itemStyle: { color: RADIUS_COLORS.none }, data: history.map((h) => (hasRadius(h) ? null : 0)),
+          },
+        ],
       }} />
   );
 }

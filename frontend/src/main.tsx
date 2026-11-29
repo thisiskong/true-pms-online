@@ -1,7 +1,7 @@
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource/noto-sans-thai/thai-400.css";
@@ -10,6 +10,8 @@ import "@fontsource/noto-sans-thai/thai-600.css";
 import "./index.css";
 import { Layout } from "./components/Layout";
 import { ChatProvider } from "./hooks/chatContext";
+import { StartPage } from "./lib/prefs";
+import { queryClient } from "./lib/queryClient";
 import { ChatPage } from "./pages/ChatPage";
 import { DeviceListPage } from "./pages/DeviceListPage";
 
@@ -21,18 +23,16 @@ const BoardsPage = lazy(() => import("./pages/BoardsPage").then((m) => ({ defaul
 const AccessPage = lazy(() => import("./pages/AccessPage").then((m) => ({ default: m.AccessPage })));
 const TsdbPage = lazy(() => import("./pages/TsdbPage").then((m) => ({ default: m.TsdbPage })));
 const OnuPage = lazy(() => import("./pages/OnuPage").then((m) => ({ default: m.OnuPage })));
+const ProfilePage = lazy(() => import("./pages/ProfilePage").then((m) => ({ default: m.ProfilePage })));
 const DeviceDashboard = lazy(() => import("./pages/DeviceDashboard").then((m) => ({ default: m.DeviceDashboard })));
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 1 } },
-});
 
 const router = createBrowserRouter([
   {
     path: "/",
     element: <ChatProvider><Layout /></ChatProvider>,
     children: [
-      { index: true, element: <Navigate to="/devices" replace /> },
+      { index: true, element: <StartPage /> },
       { path: "devices", element: <DeviceListPage /> },
       { path: "devices/:id", element: <Suspense fallback={null}><DeviceDashboard /></Suspense> },
       { path: "devices/:id/onu", element: <Suspense fallback={null}><OnuPage /></Suspense> },
@@ -47,6 +47,7 @@ const router = createBrowserRouter([
       { path: "network/flapping", element: <Navigate to="/network/unstable" replace /> },
       { path: "metrics", element: <Suspense fallback={null}><TsdbPage /></Suspense> },
       { path: "chat", element: <ChatPage /> },
+      { path: "profile", element: <Suspense fallback={null}><ProfilePage /></Suspense> },
       { path: "*", element: <Navigate to="/devices" replace /> },
     ],
   },

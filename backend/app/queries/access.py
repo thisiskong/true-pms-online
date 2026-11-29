@@ -10,7 +10,7 @@ from typing import Any
 
 from app import db
 from app.cache import ttl_cache
-from app.queries import fiber
+from app.queries import fiber, optics
 from app.queries.models import rec
 
 ACCESSID_RE = re.compile(r"^[0-9A-Za-z._-]{4,50}$")
@@ -70,19 +70,48 @@ async def _fiber_score(onu: dict[str, Any]) -> tuple[dict[str, Any] | None, str 
     return None, str(e)
 
 
+async def port_optic(device_id: int | None, ponport: str | None, inventory_mc: str | None) -> dict[str, Any]:
+  """Optic class of the subscriber's PON port, classified the same way as the PON port tab (optics.py).
+
+  Prefers the live port (ponport.moduleclass, vendorpn fallback); falls back to the ODN inventory copy
+  (odn_onu.moduleclass) when the port is not found. `mismatch` is set when both give a class and they differ.
+  """
+  inv = optics.parse_moduleclass(inventory_mc)
+  row = None
+  if device_id is not None and ponport:
+    row = await db.fetchrow(
+      "SELECT moduleclass, vendorpn FROM ponport WHERE device_id = $1 AND ponport = $2 ORDER BY lastseen DESC NULLS LAST LIMIT 1",
+      device_id, ponport,
+    )
+  if row is not None:
+    o = optics.classify(row["moduleclass"], row["vendorpn"], await optics.pn_table())
+    origin = "port"
+  else:
+    o, origin = inv, "inventory"
+  return {
+    "optic_class": o.cls, "optic_tech": o.tech, "optic_class_source": o.source, "from": origin,
+    "port_moduleclass": row["moduleclass"] if row else None, "port_vendorpn": row["vendorpn"] if row else None,
+    "inventory_moduleclass": inventory_mc, "inventory_class": inv.cls,
+    "mismatch": bool(row is not None and inv.cls and o.cls and inv.cls != o.cls),
+  }
+
+
 async def lookup(raw: str, tickets: int = 10) -> dict[str, Any] | None:
   """Everything known about one access id, or None when no ONU has it."""
   accessid = normalize(raw)
   onu = await find_onu(accessid)
   if onu is None:
     return None
-  (score, fiber_note), tix, rng = await asyncio.gather(_fiber_score(onu), list_tickets(accessid, tickets), ticket_range())
+  (score, fiber_note), tix, rng, optic = await asyncio.gather(
+    _fiber_score(onu), list_tickets(accessid, tickets), ticket_range(),
+    port_optic(onu["device_id"], onu["ponport"], onu["moduleclass"]),
+  )
   device = {
     "id": onu.pop("device_id"), "name": onu["device_name"], "ip": onu.pop("device_ip"),
     "vendor": onu.pop("device_vendor"), "model": onu.pop("device_model"),
     "region": onu.pop("region"), "province": onu.pop("province"), "sitename": onu.pop("sitename"),
   }
   return {
-    "accessid": accessid, "onu": onu, "device": device, "fiber": score, "fiber_note": fiber_note,
+    "accessid": accessid, "onu": onu, "device": device, "optic": optic, "fiber": score, "fiber_note": fiber_note,
     "tickets": {**tix, **rng},
   }

@@ -6,24 +6,13 @@ import type { Device, IntfChange, Neighbor } from "../api/types";
 import { DataTable, type Column } from "../components/DataTable";
 import { OperDonut, SpeedBars } from "../components/device/Charts";
 import { InterfaceTable } from "../components/device/InterfaceTable";
+import { KV } from "../components/device/KV";
 import { PonPortPanel } from "../components/device/PonPortPanel";
+import { UptimeCard } from "../components/device/UptimeCard";
 import { FiberTab } from "../components/fiber/FiberTab";
-import { Badge, Button, Card, cx, Empty, ErrorBox, Spinner, StatusBadge, PAGE_CLS } from "../components/ui";
+import { Badge, Breadcrumb, Button, Card, cx, Empty, ErrorBox, Spinner, StatusBadge, PAGE_CLS } from "../components/ui";
 import { useChatCtx } from "../hooks/chatContext";
 import { ago, dash, fmtTime, num } from "../lib/format";
-
-function KV({ items }: { items: [string, ReactNode][] }) {
-  return (
-    <dl className="grid grid-cols-[minmax(90px,auto)_1fr] gap-x-4 gap-y-1.5 text-sm">
-      {items.map(([k, v]) => (
-        <div key={k} className="contents">
-          <dt className="text-zinc-500">{k}</dt>
-          <dd className="min-w-0 break-words text-zinc-800">{v === null || v === undefined || v === "" ? <span className="text-zinc-300">—</span> : v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
 
 function uplink(ip: string | null, site: string | null, model: string | null): ReactNode {
   if (!ip) return null;
@@ -40,8 +29,7 @@ function Header({ d }: { d: Device }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <div className="text-xs text-zinc-500"><Link to="/devices" className="hover:text-zinc-800">Devices</Link> / {d.topology ?? "device"}</div>
-        <h1 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-semibold text-zinc-900">
+        <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold text-zinc-900">
           {d.name ?? `Device ${d.id}`}
           <StatusBadge value={d.pollstatus} />
         </h1>
@@ -57,37 +45,6 @@ function Header({ d }: { d: Device }) {
       </div>
       <Button variant="primary" onClick={() => askAboutDevice({ id: d.id, name: d.name })}>✦ Ask about this device</Button>
     </div>
-  );
-}
-
-function UptimeCard({ d }: { d: Device }) {
-  const u = d.uptime;
-  if (!u) {
-    return <Card title="Uptime & reachability"><Empty>No uptime polling data for this device's IP.</Empty></Card>;
-  }
-  const pingAgeH = u.last_ping_success_at ? (Date.now() - Date.parse(u.last_ping_success_at)) / 3_600_000 : Infinity;
-  const rebootRecent = u.last_reboot_at ? (Date.now() - Date.parse(u.last_reboot_at)) / 3_600_000 < 24 : false;
-  return (
-    <Card title="Uptime & reachability" actions={<span className="text-xs text-zinc-400">polled {ago(u.polled_at)}</span>}>
-      <div className="mb-4 grid grid-cols-2 gap-3">
-        <div className="rounded-lg bg-zinc-50 p-3">
-          <div className="text-xs text-zinc-500">Uptime</div>
-          <div className={cx("text-xl font-semibold", rebootRecent ? "text-amber-600" : "text-zinc-900")}>{u.uptime_text ?? "—"}</div>
-        </div>
-        <div className="rounded-lg bg-zinc-50 p-3">
-          <div className="text-xs text-zinc-500">Last ping RTT</div>
-          <div className="text-xl font-semibold text-zinc-900">{u.last_ping_rtt_ms != null ? `${u.last_ping_rtt_ms.toFixed(1)} ms` : "—"}</div>
-        </div>
-      </div>
-      <KV items={[
-        ["Last reboot", u.last_reboot_at && <span>{fmtTime(u.last_reboot_at)} <span className="text-zinc-400">({ago(u.last_reboot_at)})</span></span>],
-        ["Last ping OK", u.last_ping_success_at && (
-          <span className={cx(pingAgeH > 24 && "font-medium text-rose-600")}>{fmtTime(u.last_ping_success_at)} <span className="text-zinc-400">({ago(u.last_ping_success_at)})</span></span>
-        )],
-        ["Poll method", u.poll_method],
-        ["Polled at", fmtTime(u.polled_at)],
-      ]} />
-    </Card>
   );
 }
 
@@ -154,6 +111,10 @@ export function DeviceDashboard() {
 
   return (
     <div className={PAGE_CLS}>
+      <Breadcrumb items={[
+        { label: "Devices", to: "/devices" },
+        { label: d.name ?? `Device ${d.id}`, mono: true },
+      ]} />
       <Header d={d} />
 
       <div className="flex gap-1 border-b border-zinc-200">

@@ -11,6 +11,13 @@
   --color-brand-700: #18181b;
   --color-brand-800: #3f3f46;
   --radius-xl: 0.75rem;
+  /* Text one notch (about 1px) smaller than Tailwind's defaults, app-wide. Line heights stay Tailwind's ratios. */
+  --text-xs: 0.6875rem;  /* 11px, default 12 */
+  --text-sm: 0.8125rem;  /* 13px, default 14 */
+  --text-base: 0.9375rem; /* 15px, default 16 */
+  --text-lg: 1.0625rem;  /* 17px, default 18 */
+  --text-xl: 1.1875rem;  /* 19px, default 20 */
+  --text-2xl: 1.375rem;  /* 22px, default 24 */
 }
 
 html, body, #root {
@@ -20,6 +27,17 @@ html, body, #root {
 body {
   @apply bg-white text-zinc-900 antialiased;
   font-feature-settings: "tnum" 1;
+}
+
+/* Loading icon (Spinner in ui.tsx): four pixel-runner frames, each shown for a quarter of the cycle. */
+@keyframes pixel-run-frame { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
+.pixel-run-f0, .pixel-run-f1, .pixel-run-f2, .pixel-run-f3 { animation: pixel-run-frame 0.48s steps(1, end) infinite; }
+.pixel-run-f1 { animation-delay: -0.36s; }
+.pixel-run-f2 { animation-delay: -0.24s; }
+.pixel-run-f3 { animation-delay: -0.12s; }
+@media (prefers-reduced-motion: reduce) {
+  .pixel-run-f0 { animation: none; }
+  .pixel-run-f1, .pixel-run-f2, .pixel-run-f3 { animation: none; opacity: 0; }
 }
 
 /* Markdown inside chat answers */

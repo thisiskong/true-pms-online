@@ -75,6 +75,13 @@ restore() {
   log "restore: $dir -> local $SYNC_LOCAL_DB"
   # CASCADE also drops foreign keys that local tables outside this set have on these tables (reported as NOTICE).
   lpsql -c "drop table if exists $qualified cascade"
+  # A column default can use a sequence the dump does not hold (device_reboot_event.id uses the shared
+  # hibernate_sequence). Create such sequences empty so the tables restore; the local copy is never written to.
+  local seq
+  for seq in $(pg_restore --schema-only -f - "$dir" | grep -oE "nextval\('[a-z_][a-z0-9_.]*'" | sed -E "s/^nextval\('//; s/'$//" | sort -u); do
+    log "create missing sequence $seq"
+    lpsql -c "create sequence if not exists $seq"
+  done
   PGPASSWORD="$SYNC_LOCAL_PASSWORD" pg_restore -h "$SYNC_LOCAL_HOST" -p "$SYNC_LOCAL_PORT" -U "$SYNC_LOCAL_USER" \
     -d "$SYNC_LOCAL_DB" --jobs="$SYNC_JOBS" --no-owner --no-privileges --exit-on-error "$dir"
   log "analyze"

@@ -116,6 +116,19 @@ export interface FiberTree {
   n_ports: number;
   n_suspect_l1: number;
   n_suspect_l2: number;
+  /** ONUs per score 0..10 over the whole OLT, and how many of those are low-confidence (conf < low_conf_below). */
+  score_hist: number[];
+  score_hist_low_conf: number[];
+  n_low_conf: number;
+  n_unscored: number;
+  /** Scored ONUs with no Rx reading in the window: their score rests on BIP errors (and lost carrier) only. */
+  n_no_rx: number;
+  /** Low-confidence ONUs that are also bad: bad ONUs whose score rests on partial data. */
+  n_low_conf_bad: number;
+  /** Low-confidence ONUs seen on fewer than few_days_below days of the run. */
+  n_low_conf_few_days: number;
+  few_days_below: number;
+  low_conf_below: number;
   items: TreePort[];
   truncated: boolean;
 }
@@ -192,6 +205,13 @@ export interface OnuHistoryDay {
   voltage?: number | null;
   temp?: number | null;
   current?: number | null;
+  // RADIUS session-termination causes besides lostcarrier. null = no RADIUS record that day (not 0).
+  sesstimeout?: number | null;
+  userrequest?: number | null;
+  idletimeout?: number | null;
+  nasrequest?: number | null;
+  adminreset?: number | null;
+  porterror?: number | null;
 }
 
 export interface OnuDetail {

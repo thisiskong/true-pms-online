@@ -7,7 +7,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": { target: "http://localhost:8000", changeOrigin: true },
+      // xfwd: pass the caller's address on, so backend logs show which PC made a request.
+      "/api": { target: "http://localhost:8000", changeOrigin: true, xfwd: true },
       // tsdb service (service/tsdb) via the backend's read-only proxy, same path as in production.
       "/tsdb": { target: "http://localhost:8000", changeOrigin: true },
     },

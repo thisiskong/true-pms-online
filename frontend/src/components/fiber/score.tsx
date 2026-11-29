@@ -1,5 +1,5 @@
 // Shared visual language for fiber scores (docs/fiber-score-ui.md §5).
-import type { Attribution, Level } from "../../api/fiber";
+import type { Attribution, Level, OnuHistoryDay } from "../../api/fiber";
 import { cx } from "../ui";
 
 export const BAD_SCORE = 4;
@@ -18,18 +18,40 @@ export function scoreTone(score: number): Tone {
   return GOOD;
 }
 
-/** Round chip with the number inside. Low confidence (< 0.5) renders hollow. */
-export function ScoreChip({ score, conf, size = "sm" }: { score: number | null | undefined; conf?: number | null; size?: "sm" | "lg" }) {
+/** Below this confidence a score is drawn hollow (matches LOW_CONF in backend/app/queries/fiber.py). */
+export const LOW_CONF = 0.5;
+
+/** Round chip with the number inside. Low confidence (< LOW_CONF) renders hollow; with `showLowConf` the value is
+ *  also written next to the chip (table rows), so an untrustworthy score stands out without a separate column. */
+export function ScoreChip({ score, conf, size = "sm", showLowConf }: {
+  score: number | null | undefined; conf?: number | null; size?: "sm" | "lg"; showLowConf?: boolean;
+}) {
   if (score == null) return <span className="text-zinc-300">—</span>;
   const t = scoreTone(score);
-  const low = conf != null && conf < 0.5;
+  const low = conf != null && conf < LOW_CONF;
   const dim = size === "lg" ? "size-12 text-xl" : "size-6 text-xs";
-  return (
+  const chip = (
     <span title={`${t.label} · score ${score}/10${conf != null ? ` · confidence ${conf.toFixed(2)}` : ""}${low ? " (low)" : ""}`}
       className={cx("inline-flex shrink-0 items-center justify-center rounded-full font-semibold tabular-nums", dim,
         low ? cx("bg-white ring-2 ring-inset", t.hollow) : t.chip)}>
       {score}
     </span>
+  );
+  if (!showLowConf || !low) return chip;
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      {chip}
+      <span title={`Low confidence: the score is missing inputs (most often Rx readings) or the ONU was seen on few days. Below ${LOW_CONF} counts as low.`}
+        className="text-[11px] font-medium tabular-nums text-amber-600">conf {conf.toFixed(2)}</span>
+    </span>
+  );
+}
+
+/** Shown in an Rx cell when the ONU reported no Rx power in the run: its score rests on BIP errors and lost carrier only. */
+export function NoRx() {
+  return (
+    <span title="No Rx power reading was collected for this ONU in the run. The score uses BIP errors and lost carrier only, so a high score means no errors were seen, not that the fiber is healthy."
+      className="rounded bg-amber-50 px-1 text-[10px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20">no Rx</span>
   );
 }
 
@@ -97,6 +119,27 @@ export function AttributionBadge({ a }: { a: Attribution | null | undefined }) {
   );
 }
 
+// ---------------------------------------------------------------- RADIUS session terminations
+
+/** RADIUS termination causes, in stacking order. Lost carrier (line or power lost) and port error are the
+ *  line-side causes; the rest are customer or BRAS events and share one grey segment. */
+export const RADIUS_CAUSES = [
+  { key: "lostcarrier", label: "Lost carrier" },
+  { key: "porterror", label: "Port error" },
+  { key: "userrequest", label: "User request" },
+  { key: "sesstimeout", label: "Session timeout" },
+  { key: "idletimeout", label: "Idle timeout" },
+  { key: "nasrequest", label: "NAS request" },
+  { key: "adminreset", label: "Admin reset" },
+] as const;
+export const RADIUS_COLORS = { lostcarrier: "#ea580c", porterror: "#ca8a04", other: "#a1a1aa", none: "#d4d4d8" };
+export const RADIUS_OTHER = ["userrequest", "sesstimeout", "idletimeout", "nasrequest", "adminreset"] as const;
+
+/** A day has a RADIUS record when any cause is present. No record means no RADIUS event, not a count of 0. */
+export function hasRadius(h: OnuHistoryDay): boolean {
+  return RADIUS_CAUSES.some((c) => h[c.key] != null);
+}
+
 // ---------------------------------------------------------------- run labels
 
 const DAY_MS = 86_400_000;
@@ -144,12 +187,14 @@ export function runShort(date: string, window = 7): string {
 
 export const FIBER_HELP_URL = "/help/fiber-score.html";
 
-export function FiberHelpLink({ className }: { className?: string }) {
+/** Link to the fiber-score help page; `compact` shows only the "?" icon (the text moves to the tooltip). */
+export function FiberHelpLink({ className, compact }: { className?: string; compact?: boolean }) {
   return (
-    <a href={FIBER_HELP_URL} target="_blank" rel="noopener"
+    <a href={FIBER_HELP_URL} target="_blank" rel="noopener" title={compact ? "How the fiber score works" : undefined}
+      aria-label={compact ? "How the fiber score works" : undefined}
       className={cx("inline-flex items-center gap-1 text-xs font-medium text-zinc-500 underline-offset-2 hover:text-zinc-900 hover:underline", className)}>
       <span aria-hidden className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current text-[10px] font-bold">?</span>
-      How the fiber score works
+      {!compact && "How the fiber score works"}
     </a>
   );
 }

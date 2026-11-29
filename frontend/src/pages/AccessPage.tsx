@@ -21,6 +21,31 @@ const TICKET_COLS: Column<Ticket>[] = [
   { key: "ticketid", header: "Ticket", render: (t) => <span className="font-mono text-xs text-zinc-500">{t.ticketid}</span> },
 ];
 
+/** PON port optic class as on the PON port tab (B+, C+, ...); raw values and their source in the tooltip. */
+function PortOptic({ o }: { o: AccessLookup["optic"] }) {
+  const cls = o.optic_class === "absent" ? "no optic" : o.optic_class;
+  // The raw module class the shown class was read from: the live port's, or the inventory copy when the port is missing.
+  const raw = o.from === "port" ? o.port_moduleclass : o.inventory_moduleclass;
+  const title = [
+    o.from === "port" ? "From the live PON port." : "PON port not found: from the ODN inventory record.",
+    o.from === "port" && `Port module class: ${o.port_moduleclass ?? "none"}`,
+    o.from === "port" && `Part number: ${o.port_vendorpn ?? "none"}`,
+    o.optic_class_source === "vendorpn" && "Class inferred from the part number (other ports with this part report it).",
+    `Inventory (odn_onu) module class: ${o.inventory_moduleclass ?? "none"}`,
+    o.mismatch && `Inventory says ${o.inventory_class}, but the port reports ${o.optic_class}: the inventory record is out of date.`,
+  ].filter(Boolean).join("\n");
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-1.5" title={title}>
+      <span className={cls ? "font-medium text-zinc-900" : "text-zinc-400"}>{cls ?? "unknown"}</span>
+      {raw && <span className="font-mono text-xs text-zinc-400">{raw}</span>}
+      {o.optic_tech === "GPON+XGS-PON" && <span className="rounded bg-sky-50 px-1 text-[10px] font-medium text-sky-700">combo</span>}
+      {o.optic_class_source === "vendorpn" && <span className="text-[10px] text-zinc-400">via PN</span>}
+      {o.from === "inventory" && <span className="text-[10px] text-zinc-400">from inventory</span>}
+      {o.mismatch && <span className="rounded bg-amber-50 px-1 text-[10px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20">inventory: {o.inventory_class}</span>}
+    </span>
+  );
+}
+
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
     <dl className="grid grid-cols-[140px_1fr] gap-x-4 gap-y-2 text-sm">
@@ -116,7 +141,7 @@ export function AccessPage() {
                 ["PON port", <span className="font-mono">{r.onu.ponport}</span>],
                 ["ONT id", <span className="font-mono">{r.onu.ontid}</span>],
                 ["ONU serial", <span className="font-mono">{dash(r.onu.devicesn)}</span>],
-                ["Optic class", dash(r.onu.moduleclass)],
+                ["Optic class", <PortOptic o={r.optic} />],
                 ["Location", [r.device.province, r.device.sitename].filter(Boolean).join(" · ") || "—"],
                 ["Service since", fmtTime(r.onu.hsidate)],
               ]} />

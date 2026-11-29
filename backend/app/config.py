@@ -41,6 +41,10 @@ class Settings(BaseSettings):
   chat_models: str = ""
 
   mcp_tokens: str = ""
+  # Name shown in the profile menu until sign-in exists (Phase 2 reads the user from the auth proxy instead).
+  default_user_name: str = "admin"
+  # Per-user JSON files (profile, preferences, MCP key hashes). Relative paths resolve from the backend/ directory.
+  user_data_dir: str = "data/users"
   cors_origins: str = "http://localhost:5173"
 
   # Fiber-score pipeline output (ml/fiber). Relative paths resolve from the backend/ directory.
