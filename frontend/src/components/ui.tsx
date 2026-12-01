@@ -81,13 +81,16 @@ export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?
   return <span className={cx("inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium", tones[tone])}>{children}</span>;
 }
 
-// Loading icon: a 10x8 pixel figure doing a barbell squat, four frames shown in turn by CSS (.pixel-run-f* in
-// index.css). "X" = filled pixel. Frames: stand, half, low (thighs flat), half.
+// Loading icon: a 10x8 pixel runner on a treadmill, six frames shown in turn by CSS (.pixel-run-f* in index.css).
+// "X" = filled pixel. Rows 0-5: runner (stride, landing, absorb, passing, push-off, flight) with the console post
+// at the right; row 6: belt, a 3-pixel pattern whose gap shifts one pixel left per frame; row 7: deck.
 const RUN_FRAMES = [
-  ["....XX....", "X...XX...X", "XXXXXXXXXX", "X..XXXX..X", "....XX....", "....XX....", "...X..X...", "...X..X..."],
-  ["..........", "....XX....", "X...XX...X", "XXXXXXXXXX", "X..XXXX..X", "....XX....", "...X..X...", "..X....X.."],
-  ["..........", "..........", "....XX....", "X...XX...X", "XXXXXXXXXX", "X..XXXX..X", "..XXXXXX..", "..X....X.."],
-  ["..........", "....XX....", "X...XX...X", "XXXXXXXXXX", "X..XXXX..X", "....XX....", "...X..X...", "..X....X.."],
+  ["....XX....", "..XXXX..XX", "...XX....X", "..X..X...X", ".X....X..X", "X......X.X", "XX.XX.XX.X", "XXXXXXXXXX"],
+  ["..........", "....XX..XX", "..XXXX...X", "...XX....X", "..XX.X...X", "..X..X...X", "X.XX.XX.XX", "XXXXXXXXXX"],
+  ["..........", "....XX..XX", "...XXXX..X", "...XX....X", "...XX....X", "...X.X...X", ".XX.XX.XXX", "XXXXXXXXXX"],
+  ["....XX....", "...XXXX.XX", "...XX....X", "...XX....X", "...X.X...X", "...X..X..X", "XX.XX.XX.X", "XXXXXXXXXX"],
+  ["....XX....", "..XXXX..XX", "...XX....X", "...X.XX..X", "..X......X", ".X.......X", "X.XX.XX.XX", "XXXXXXXXXX"],
+  ["....XX....", "..XXXX..XX", "...XX....X", "..X..XX..X", ".X.....X.X", "X........X", ".XX.XX.XXX", "XXXXXXXXXX"],
 ];
 const RUN_RECTS = RUN_FRAMES.map((rows) =>
   rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === "X" ? [[x, y]] : []))),

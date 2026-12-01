@@ -29,15 +29,17 @@ body {
   font-feature-settings: "tnum" 1;
 }
 
-/* Loading icon (Spinner in ui.tsx): four barbell-squat frames, each shown for a quarter of a 0.8 s rep. */
-@keyframes pixel-run-frame { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
-.pixel-run-f0, .pixel-run-f1, .pixel-run-f2, .pixel-run-f3 { animation: pixel-run-frame 0.8s steps(1, end) infinite; }
-.pixel-run-f1 { animation-delay: -0.6s; }
-.pixel-run-f2 { animation-delay: -0.4s; }
-.pixel-run-f3 { animation-delay: -0.2s; }
+/* Loading icon (Spinner in ui.tsx): six treadmill-runner frames, each shown for a sixth of a 0.48 s stride. */
+@keyframes pixel-run-frame { 0% { opacity: 1; } 16.667%, 100% { opacity: 0; } }
+[class^="pixel-run-f"] { animation: pixel-run-frame 0.48s steps(1, end) infinite; }
+.pixel-run-f1 { animation-delay: -0.40s; }
+.pixel-run-f2 { animation-delay: -0.32s; }
+.pixel-run-f3 { animation-delay: -0.24s; }
+.pixel-run-f4 { animation-delay: -0.16s; }
+.pixel-run-f5 { animation-delay: -0.08s; }
 @media (prefers-reduced-motion: reduce) {
-  .pixel-run-f0 { animation: none; }
-  .pixel-run-f1, .pixel-run-f2, .pixel-run-f3 { animation: none; opacity: 0; }
+  [class^="pixel-run-f"] { animation: none; opacity: 0; }
+  .pixel-run-f0 { opacity: 1; }
 }
 
 /* Markdown inside chat answers */
