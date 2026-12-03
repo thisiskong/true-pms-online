@@ -18,6 +18,7 @@ from app.chat import openrouter, sessions
 from app.chat.prompts import SYSTEM_PROMPT
 from app.config import get_settings
 from app.queries.models import BKK
+from app.tools.list_tools import model_summary
 from app.tools.registry import TOOLS, TOOLS_BY_NAME, ToolDef, ToolInputError
 
 log = logging.getLogger("pms.chat")
@@ -81,6 +82,8 @@ async def _run_tool(block: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
       content, is_error = json.dumps(result, default=str, ensure_ascii=False), False
       if "chart" in result and tool.chat_only:
         content = "Chart displayed to the user below your message. Do not describe how to view it."
+      elif "draft" in result and tool.chat_only:
+        content = model_summary(result["draft"])
     except ToolInputError as e:
       content, is_error, result = f"Error: {e}", True, None
     except Exception:
@@ -105,6 +108,9 @@ async def _run_tool(block: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     c = result["chart"]
     events.append({"type": "chart", "id": block.id, "chart_type": c["type"], "title": c["title"],
                    "labels": c["labels"], "series": c["series"], "unit": c.get("unit")})
+  if tool is not None and tool.chat_only and isinstance(result, dict) and "draft" in result:
+    # The browser creates the list (POST /api/lists, as the signed-in user) only if the user confirms the card.
+    events.append({"type": "list_draft", "id": block.id, "draft": result["draft"]})
   if tool is not None and isinstance(result, dict):
     tbl = _table_event(tool, result)
     if tbl:

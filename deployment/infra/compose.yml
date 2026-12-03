@@ -38,6 +38,8 @@ services:
       POSTGRES_DB: ${PG_DB:?set PG_DB in .env}
       POSTGRES_USER: ${PG_USER:?set PG_USER in .env}
       POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+      # pms_app database for the app's own data (initdb/002_app_db.sh); empty = not created
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
     ports:
       - "127.0.0.1:${PG_PORT:-15432}:5432"
     volumes:
@@ -52,15 +54,15 @@ services:
       retries: 6
       start_period: 20s
 
-  # tsdb service (service/tsdb) on the ClickHouse above. tsdb-migrate runs once and exits, then tsdb starts.
+  # tsdb service (service/tsdb, Go) on the ClickHouse above. tsdb-migrate runs once and exits, then tsdb starts.
   tsdb-migrate:
     image: pms/tsdb:dev
     build: ../../service/tsdb
     container_name: tsdb-migrate
-    command: ["python", "-m", "tsdb.migrate"]
+    command: ["migrate"]
     environment: &tsdb-env
       TSDB_BACKEND: clickhouse
-      CH_URL: http://clickhouse:8123
+      CH_NATIVE_URL: clickhouse://clickhouse:9000
       CH_USER: ${CH_USER:?set CH_USER in .env}
       CH_PASSWORD: ${CH_PASSWORD:?set CH_PASSWORD in .env}
       CH_DATABASE: ${TSDB_CH_DATABASE:-tsdb}
@@ -75,9 +77,7 @@ services:
     build: ../../service/tsdb
     container_name: tsdb
     restart: unless-stopped
-    environment:
-      <<: *tsdb-env
-      TSDB_WORKERS: ${TSDB_WORKERS:-2}
+    environment: *tsdb-env
     ports:
       - "127.0.0.1:${TSDB_PORT:-8080}:8080"
     depends_on:

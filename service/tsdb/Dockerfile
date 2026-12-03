@@ -1,28 +1,24 @@
 # syntax=docker/dockerfile:1
 # tsdb service image. Build from service/tsdb:  docker build -t pms/tsdb:dev .
 # Config comes only from environment variables (see .env.example); no .env is baked in.
+# The image holds one static binary: `tsdb` serves, `tsdb migrate` applies the embedded sql/*.sql.
 
-# --- build: resolve locked dependencies into /app/.venv ----------------------------------------------
-FROM python:3.13-slim AS build
-COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /bin/uv
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/app/.venv
-WORKDIR /app
-COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
+# --- build ------------------------------------------------------------------------------------------
+FROM golang:1.26 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+COPY sql ./sql
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o /out/tsdb ./cmd/tsdb
 
 # --- runtime ----------------------------------------------------------------------------------------
-FROM python:3.13-slim
-RUN useradd --system --uid 10001 --no-create-home tsdb
-WORKDIR /app
-COPY --from=build /app/.venv /app/.venv
-# Run from the source layout: the stores find their SQL at <src>/../sql (store/*.py: parents[3] / "sql").
-COPY src ./src
-COPY sql ./sql
-ENV PATH=/app/.venv/bin:$PATH PYTHONPATH=/app/src PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
-    TSDB_WORKERS=2
-USER tsdb
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/tsdb /tsdb
+ENV TSDB_LISTEN=:8080
 EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=4 \
-  CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=4).status == 200 else 1)"]
-# Migrations: run the same image with `python -m tsdb.migrate` (compose does this as a one-off service).
-CMD ["sh", "-c", "exec uvicorn tsdb.main:app --host 0.0.0.0 --port 8080 --workers \"$TSDB_WORKERS\" --no-access-log"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=4 CMD ["/tsdb", "healthcheck"]
+ENTRYPOINT ["/tsdb"]
+CMD ["serve"]

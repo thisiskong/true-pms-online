@@ -65,5 +65,6 @@ export const NAV: NavEntry[] = [
   },
   { label: "Fiber health", to: "/fiber" },
   { label: "Metrics", to: "/metrics" },
+  { label: "My lists", to: "/lists" },
   { label: "Assistant", to: "/chat" },
 ];

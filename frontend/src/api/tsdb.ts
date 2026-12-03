@@ -14,11 +14,11 @@ export interface TsdbMetricStats {
   last_ingest: number | null;  // ms
 }
 
-export type TsdbBackend = "clickhouse" | "postgres" | "opentsdb";
+export type TsdbBackend = "clickhouse" | "opentsdb";
 
 export interface TsdbStats {
-  backend?: TsdbBackend;       // missing from services older than the Postgres backend
-  database: string;            // ClickHouse database, Postgres schema, or OpenTSDB host:port
+  backend?: TsdbBackend;       // missing from very old services (then ClickHouse)
+  database: string;            // ClickHouse database, or OpenTSDB host:port
   version?: string | null;     // OpenTSDB version (opentsdb backend only)
   rows: number | null;
   disk_bytes: number | null;

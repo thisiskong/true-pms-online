@@ -34,11 +34,33 @@ export interface ChartPart {
   unit?: string | null;
 }
 
+/** A worklist drafted by the assistant (propose_worklist); the user creates it from the card. */
+export interface ListDraftPart {
+  kind: "list_draft";
+  id: string;
+  draft: {
+    name: string;
+    description: string;
+    type: "device" | "ponport";
+    kind: "fixed" | "smart";
+    keys?: string[];
+    view?: "devices" | "reboots" | "unreachable";
+    params?: Record<string, string | number | boolean>;
+    count: number;
+    truncated: boolean;
+    preview: { key: string; label: string }[];
+    unmatched: string[];
+    unmatched_total: number;
+    notes: string[];
+  };
+}
+
 export type Part =
   | { kind: "text"; text: string }
   | ToolPart
   | TablePart
   | ChartPart
+  | ListDraftPart
   | { kind: "notice"; text: string }
   | { kind: "error"; text: string };
 
@@ -92,6 +114,9 @@ function applyEvent(msg: ChatMessage, ev: ServerEvent): ChatMessage {
       break;
     case "chart":
       parts.push({ ...(ev as unknown as Omit<ChartPart, "kind">), kind: "chart" });
+      break;
+    case "list_draft":
+      parts.push({ kind: "list_draft", id: String(ev.id), draft: ev.draft as ListDraftPart["draft"] });
       break;
     case "notice":
       parts.push({ kind: "notice", text: String(ev.message ?? "") });

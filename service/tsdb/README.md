@@ -1,20 +1,24 @@
 # tsdb
 
-Time-series metrics service: OpenTSDB-style ingest and query API on ClickHouse or Postgres (`TSDB_BACKEND`). Design: [DESIGN.md](DESIGN.md).
+Time-series metrics service: OpenTSDB-style ingest and query API on ClickHouse, or read-only in front of an existing OpenTSDB (`TSDB_BACKEND`). Design: [DESIGN.md](DESIGN.md).
+
+Written in Go: one static binary, ClickHouse over its native protocol. [BENCHMARK.md](BENCHMARK.md) has throughput and query figures.
 
 ## Run (local dev)
 
-Needs the ClickHouse from `deployment/infra` (`docker compose up -d` there).
+Needs the ClickHouse from `deployment/infra` (`docker compose up -d` there; it also runs this service as container `tsdb` on port 8080, so stop that one first if you run it from source on the same port).
 
 ```powershell
 cd service/tsdb
 copy .env.example .env          # set CH_USER / CH_PASSWORD (same as deployment/infra/.env)
-uv sync
-uv run tsdb-migrate             # creates database tsdb (idempotent)
-uv run uvicorn tsdb.main:app --app-dir src --port 8080
+go run ./cmd/tsdb migrate       # creates database tsdb (idempotent)
+go run ./cmd/tsdb               # serves on :8080 (TSDB_LISTEN or --listen :8081)
+go build -o tsdb.exe ./cmd/tsdb # or build once
 ```
 
-Production: `--workers N` (each worker parses on its own core; about 250k lines/s per worker end to end).
+Settings come from the environment and `.env` (the environment wins); see `.env.example` and DESIGN.md "Configuration". `CH_NATIVE_URL` defaults to `clickhouse://localhost:19000`, the dev compose port. One process uses every core; there is no worker setting.
+
+Image: `docker build -t pms/tsdb:dev .` (distroless, about 23 MB). The binary's subcommands are `serve` (default), `migrate [--database NAME]` and `healthcheck` (used by the image's HEALTHCHECK).
 
 ### Reading an existing OpenTSDB (`TSDB_BACKEND=opentsdb`)
 
@@ -22,7 +26,7 @@ The service can stand in front of an OpenTSDB instead of storing data itself: sa
 
 ```powershell
 $env:TSDB_BACKEND = "opentsdb"; $env:OPENTSDB_URL = "http://tyb-pms-etl-dn12.pms:4242"
-uv run uvicorn tsdb.main:app --app-dir src --port 8081
+go run ./cmd/tsdb --listen :8081
 ```
 
 - Queries go to OpenTSDB one sub-query at a time, so an unknown metric or tag value gives an empty result for that sub-query, `query.index` matches the request, and `NaN` becomes `null`. The `tags` map is sent as group-by filters, because OpenTSDB ignores `tags` when `filters` is present.
@@ -30,12 +34,6 @@ uv run uvicorn tsdb.main:app --app-dir src --port 8081
 - `/api/health` checks OpenTSDB's `/api/version`.
 - `/api/stats` lists metric names and the server's tag keys. Without meta tracking on the OpenTSDB side (`tsd.core.meta.enable_tsuid_tracking`), there are no per-metric series counts or last points, and OpenTSDB has no storage figures: those fields are `null`. Cached for 5 minutes.
 - `/api/ingest` answers 501: write to OpenTSDB directly.
-
-### Postgres instead of ClickHouse
-
-Set `TSDB_BACKEND=postgres` and `PG_URL` / `PG_USER` / `PG_PASSWORD`. The Postgres from `deployment/infra` works: `postgresql://localhost:15432/pmsonline`. The tables go into schema `PG_SCHEMA` (default `tsdb`), which `uv run tsdb-migrate` creates. It needs plain Postgres 16+ with no extensions. The API and the results are the same.
-
-Postgres is faster for single-series and per-device queries but 10–17× slower for metric-wide scans. It ingests about 2.5× slower and needs about 21× more disk (103 vs 5 bytes per point). It fits small and medium installs; full traffic5m scale belongs on ClickHouse. See [BENCHMARK.md](BENCHMARK.md).
 
 ## Ingest
 
@@ -72,7 +70,11 @@ The main app has a **Metrics** page (`/metrics`): overview, metric list and a qu
 ## Tests
 
 ```bash
-uv run pytest                  # unit tests; end-to-end tests need CH_* and/or PG_* credentials
+go test ./...
 ```
 
-The end-to-end tests run once per backend. They create and drop a separate ClickHouse database and Postgres schema `tsdb_test`; `tsdb` is not touched. A backend that is unreachable is skipped.
+The end-to-end tests (`internal/api`) create and drop their own ClickHouse database, `tsdb_test`; `tsdb` is not touched. They are skipped when ClickHouse is unreachable. `internal/ingest` checks series ids against `testdata/series_ids.tsv`: ids are the keys of stored data and must never change.
+
+## Benchmark
+
+`bash bench/run.sh` (Git Bash or Linux, with `deployment/infra` up) runs the image against a fresh database, posts 20 M lines twice (one request; 288 requests 8 at a time), runs a query suite and reports throughput, CPU, memory and latency in `bench/out/report.md`. It takes about 5 minutes. Results: [BENCHMARK.md](BENCHMARK.md).

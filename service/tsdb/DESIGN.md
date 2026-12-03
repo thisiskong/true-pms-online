@@ -36,7 +36,7 @@ This service stores those points in ClickHouse and serves them back through a RE
  snmptk / nokia / other pollers
         │  .tsdb files (OpenTSDB line format)
         ▼
- POST /api/ingest  ──►  tsdb service (Python, FastAPI, N workers)
+ POST /api/ingest  ──►  tsdb service (Go, one process)
                           │  parse → validate → series_id → batch
                           ▼
                         ClickHouse  (database `tsdb`)
@@ -45,7 +45,7 @@ This service stores those points in ClickHouse and serves them back through a RE
                           └─ series_tag  (tag index; filled by a materialized view)
                           ▲
  POST /api/query   ──►  tsdb service
-                          │  resolve series → downsample/aggregate in SQL → fill/format in Python
+                          │  resolve series → downsample/aggregate in SQL → fill/format in the service
                           ▼
                         JSON (OpenTSDB response shape)
 ```
@@ -72,7 +72,7 @@ A **series** is one unique combination of metric and tag set, e.g. `in_bw{ip=10.
 series_id = xxh3_64( metric + "\x00" + "k1=v1" + "\x00" + "k2=v2" ... )   # tag keys sorted
 ```
 
-The service computes this in Python, so ingest never has to look anything up in ClickHouse. With 64 bits, the chance of any collision among 10 M series is about 3 × 10⁻⁶. That is acceptable, and [Ingest](#ingest-pipeline) describes how a collision would be detected.
+The service computes this itself, so ingest never has to look anything up in ClickHouse. With 64 bits, the chance of any collision among 10 M series is about 3 × 10⁻⁶. That is acceptable, and [Ingest](#ingest-pipeline) describes how a collision would be detected.
 
 ### Tables
 
@@ -223,9 +223,10 @@ stream body (chunked, gunzip on the fly)
 ```
 
 - **Streaming:** the body is never held in memory whole. Memory per request is bounded by the batch size, about 200k rows ≈ 10 MB.
-- **Series cache:** each worker keeps a bounded LRU set of `series_id`s it has already registered (default 2 M ids ≈ 150 MB). On a miss it inserts the `series` row. Inserting a known series again is harmless (ReplacingMergeTree), so the cache is only an optimization and needs no warm-up or coordination between workers. Once a day the cache is cleared so `updated_at` is refreshed, which lets `/api/suggest` hide series that have not been seen for a long time.
+- **Series cache:** the process keeps one shared, sharded set of `series_id`s it has already registered (default 1 M ids; a shard is cleared when full). An id is added only after its `series` row was written, so a failed insert never hides a series. On a miss the service inserts the `series` row. Inserting a known series again is harmless (ReplacingMergeTree), so the cache is only an optimization and needs no warm-up or coordination between replicas. Once a day the cache is cleared so `updated_at` is refreshed, which lets `/api/suggest` hide series that have not been seen for a long time.
 - **Collision check (cheap):** on a cache miss the service also keeps the canonical string. If two different strings map to the same id in one process, it logs an error and rejects the line. A cross-process check is not worth the cost at a 10⁻⁶ probability.
-- **Insert path:** `clickhouse-connect` over HTTP with columnar inserts. The service does its own batching (large inserts, few parts), so ClickHouse `async_insert` is not needed. Server-side `async_insert=1, wait_for_async_insert=1` is still a reasonable switch for many small clients.
+- **Insert path:** columnar inserts over the ClickHouse native protocol with LZ4. The service does its own batching (large inserts, few parts), so ClickHouse `async_insert` is not needed. Server-side `async_insert=1, wait_for_async_insert=1` is still a reasonable switch for many small clients.
+- **Pipelining:** parsing the next batch overlaps the insert of the previous one (one insert in flight per request), so a request holds at most two batches.
 - **Order of writes:** series rows first, then points, so a point is never queryable without its series.
 - **Acknowledgement:** the HTTP response is sent only after every batch's insert has returned. An acknowledged point is durable in ClickHouse.
 
@@ -238,9 +239,9 @@ stream body (chunked, gunzip on the fly)
 | Points per 5-min cycle | 7 M |
 | Points per day | about 2 B |
 | Disk per day (≈3 B/point) | about 6 GB |
-| Required ingest rate | 7 M lines in well under 5 min. Measured on the dev machine: parsing about 800k lines/s, end to end (parse + ClickHouse insert) about 250–300k lines/s per worker, so one cycle takes about 25–30 s on one worker. |
+| Required ingest rate | 7 M lines in well under 5 min. Measured on the dev machine (`BENCHMARK.md`): 1.5 M lines/s for one streamed request, 2.2 M lines/s for 8 concurrent requests, so one cycle takes 3–5 s of one process. |
 
-The parser caches validated tag strings and metric names per request, because pollers repeat the same `ip=… intf=…` for every metric of an interface (2.7× faster than parsing every line from scratch). If ingest becomes the bottleneck, the first step is more workers. The second is a vectorized parser (pyarrow CSV reader with space delimiter plus a tag split), which is still Python and needs no API change.
+The parser caches validated tag strings and metric names (per process, bounded), because pollers repeat the same `ip=… intf=…` for every metric of an interface. If ingest ever becomes the bottleneck, run more replicas behind a load balancer: they share nothing but ClickHouse.
 
 ---
 
@@ -369,13 +370,13 @@ GROUP BY grp, bucket
 ORDER BY grp, bucket
 ```
 
-- The group key per series is computed in Python from the resolved tags (step 1). The implementation sends the `(series_id, group)` pairs as an external table `_sel` (TSV), not as bound arrays, because ClickHouse caps an HTTP form field at 128 KB (`http_max_field_value_size`, from the server profile), which is only a few thousand ids. The query filters with `series_id IN (SELECT series_id FROM _sel)` and joins `_sel` for the group, so ClickHouse never re-reads tags. The SQL above shows the logic with arrays for readability.
+- The group key per series is computed in the service from the resolved tags (step 1). The implementation sends the `(series_id, group)` pairs as an external table `_sel` (TSV), not as bound arrays, because ClickHouse caps an HTTP form field at 128 KB (`http_max_field_value_size`, from the server profile), which is only a few thousand ids. The query filters with `series_id IN (SELECT series_id FROM _sel)` and joins `_sel` for the group, so ClickHouse never re-reads tags. The SQL above shows the logic with arrays for readability.
 - Function mapping: `avg`, `sum`, `min`, `max`, `count`. `first` is `argMin(v, ts)`, `last` is `argMax(v, ts)`, `dev` is `stddevPop`, and `pNN` is `quantile(0.NN)`.
-- **Aggregation in SQL vs Python.** For `sum/avg/min/max/count/dev` with fill `none/nan/null`, missing buckets are simply absent, which matches OpenTSDB's skip-NaN behaviour. In that case the whole query is aggregated in ClickHouse and only one row per group and bucket crosses the wire, even for `ip=*` queries over thousands of series. With fill `zero`, `zimsum`/`mimmin`/`mimmax`, or `aggregator: none`, step 2 stops after the per-series level and Python does the cross-series step. Those cases are capped by the series limit.
+- **Aggregation in SQL vs in the service.** For `sum/avg/min/max/count/dev` with fill `none/nan/null`, missing buckets are simply absent, which matches OpenTSDB's skip-NaN behaviour. In that case the whole query is aggregated in ClickHouse and only one row per group and bucket crosses the wire, even for `ip=*` queries over thousands of series. With fill `zero`, `zimsum`/`mimmin`/`mimmax`, or `aggregator: none`, step 2 stops after the per-series level and the service does the cross-series step. Those cases are capped by the series limit.
 - **No downsample:** raw (deduplicated) points are aggregated by exact timestamp. OpenTSDB instead linearly interpolates between series whose timestamps don't line up. That is a deliberate deviation, because pollers here share a 5-minute grid. Clients that mix grids should downsample.
 - Buckets are aligned to the epoch (`intDiv(ts_ms, interval_ms) * interval_ms`), so `5m` buckets start at :00, :05, and so on, as in OpenTSDB. `0all` becomes one bucket stamped at `start`.
 
-**Step 3: fill and format (Python).** For fill `nan`, `null` or `zero`, generate every bucket from `align(start)` to `end` and insert `null` or `0` where a bucket is missing. Then build `dps`, `tags` and `aggregateTags`.
+**Step 3: fill and format (in the service).** For fill `nan`, `null` or `zero`, generate every bucket from `align(start)` to `end` and insert `null` or `0` where a bucket is missing. Then build `dps`, `tags` and `aggregateTags`.
 
 **Concurrency and limits.** Sub-queries run concurrently (`asyncio.gather`, bounded by `TSDB_QUERY_CONCURRENCY`, default 8). Each statement runs with ClickHouse `max_execution_time` (default 30 s) and `max_result_rows`. A query whose output would exceed `TSDB_MAX_POINTS` (default 5 M) returns 400 asking for a coarser downsample.
 
@@ -412,111 +413,76 @@ GET /api/query?start=1d-ago&end=now&m=avg:1h-max-nan:explicit_tags:in_bw{ip=10.1
 
 ## OpenTSDB pass-through (`TSDB_BACKEND=opentsdb`)
 
-Read-only mode for data that already lives in OpenTSDB: `store/opentsdb.py` answers query, suggest, health and stats by calling `OPENTSDB_URL`, and the `Store` methods for writing and SQL (`write`, `resolve`, `points`) are not used. The routes check for this store and call its `query()` directly. See the README for the behaviour differences; the response shapes stay the same, with `null` for the stats OpenTSDB cannot give.
+Read-only mode for data that already lives in OpenTSDB: the OpenTSDB store (`internal/store/opentsdb.go`) answers query, suggest, health and stats by calling `OPENTSDB_URL`; the write and SQL paths are not used. The routes check for this store and call its query method directly. See the README for the behaviour differences; the response shapes stay the same, with `null` for the stats OpenTSDB cannot give.
 
-## Postgres backend
-
-`TSDB_BACKEND=postgres` stores the same data in plain Postgres (16+, developed on 18, no extensions). It is for installs that should not run ClickHouse. The API, validation, series ids and responses are identical; only `src/tsdb/store/postgres.py`, `store/pg_sql.py` and `sql/postgres/` differ. The ingest pipeline and query engine talk to a small `Store` interface (`store/__init__.py`: `write`, `resolve`, `points`, `suggest`, `stats`, `migrate`), with one implementation per backend.
-
-### Schema (`sql/postgres/001_schema.sql`, in schema `PG_SCHEMA`)
-
-| Table | Shape | Notes |
-|---|---|---|
-| `series` | `series_id bigint PK, metric, tags jsonb, n_tags, updated_at` | The xxh3 id is stored as signed bigint (same 64 bits). `n_tags` serves `explicitTags`. |
-| `series_tag` | PK `(metric, tag_key, tag_value, series_id)` | Same inverted index as ClickHouse, written in the same transaction as `series`. |
-| `points` | `series_id, ts timestamptz, value float8, ingested_at`, PK `(series_id, ts)` | `PARTITION BY RANGE (ts)`, one partition per UTC day (`points_YYYYMMDD`). |
-| `retention` | `metric_like, days` | Optional per-metric rules shorter than `TSDB_MAX_RETENTION_DAYS`. |
-
-Text columns use `COLLATE "C"`, so prefix `LIKE` (suggest) can use the indexes and ordering matches ClickHouse.
-
-### Differences from the ClickHouse design
-
-- **Dedup on write, not on read.** The primary key makes `(series_id, ts)` unique. A batch is `COPY`ed (binary) into a per-connection temp table, collapsed with `DISTINCT ON` (the last line of the body wins) and upserted with `ON CONFLICT DO UPDATE ... WHERE value IS DISTINCT FROM`, so a re-sent file rewrites nothing. Queries therefore need no `argMax` step, and `"dedup": false` has no effect.
-- **Partitions are created on demand.** Before a write, the worker creates any missing daily partitions under an advisory lock, so concurrent workers never race on DDL. If a partition vanished, the write is retried once after re-creating it.
-- **Retention is a maintenance loop, not TTL.** Each worker runs it every `PG_MAINTENANCE_INTERVAL_S` (default 1 h). An advisory lock lets only one worker do the work. It pre-creates partitions for the next days, drops partitions that lie entirely before `TSDB_MAX_RETENTION_DAYS` (a cheap `DROP TABLE`), and deletes older points of metrics that match a `retention` rule (row deletes: slower, so keep few rules). Metrics without a rule are kept for `TSDB_MAX_RETENTION_DAYS`. `tsdb-migrate` runs one pass at the end.
-- **Same SQL plan shape.** Step 1 is the same `series_tag` lookup with `HAVING count(DISTINCT tag_key) = N`. Step 2 downsamples per series and then aggregates per group in SQL. Groups are joined in with `unnest(ids, groups)` in place of `transform()`. Percentiles use `percentile_cont`, which is exact, whereas ClickHouse `quantile` is approximate, so `pNN` can differ slightly between backends. Regexps are Postgres ARE syntax, not RE2.
-- **Stats are estimates.** `rows` comes from `pg_stat_user_tables.n_live_tup`, and `uncompressed_bytes` equals `disk_bytes`, because heap rows are not compressed.
-
-### Sizing
-
-On a 20 M-point test (`BENCHMARK.md`), Postgres stored 103 bytes per point (heap tuple plus primary-key index), against 5 on ClickHouse. It ingested 60k lines/s per worker, against 149k. Single-series and per-device queries were faster on Postgres; metric-wide scans over 10k series were 10–17× slower. As a rule of thumb, it suits up to some tens of millions of points per day. The full `traffic5m` scale (about 2 B points per day) belongs on ClickHouse.
+The storage backends are ClickHouse and this pass-through. A Postgres backend existed until 2026-12 and was removed: at 103 bytes per point (21× ClickHouse) and 10–17× slower metric-wide scans it did not fit the `traffic5m` scale. Its measurements stay in `BENCHMARK.md`.
 
 ---
 
 ## Implementation
 
+The service was first written in Python (FastAPI) and rewritten in Go in 2026-12. Go ingested 2–4× faster on 4–6× less CPU (`BENCHMARK.md`), and the Python version was removed. The API kept the Python version's exact behaviour, so clients did not change: error texts quote values like Python `repr()`, numbers are formatted like orjson (`81234567.0`, `1e+16`), keys keep their order, and series ids are bit-identical (`testdata/series_ids.tsv`, computed by the Python code, is checked by the tests).
+
 ### Stack
 
-- Python 3.12+ (developed on 3.14), managed with `uv` like the other Python services (`service/nokia`, `service/pgadm`).
-- FastAPI + uvicorn, run with `--workers N`.
-- `clickhouse-connect[async]` (HTTP, aiohttp-based async client) for both ingest and query. Session ids are off so sub-queries can run concurrently, and parameters are form-encoded in the body so large series-id arrays don't hit URL limits.
-- `pydantic` v2 for request models, `xxhash` for series ids, `orjson` for responses.
+- Go 1.26, standard library HTTP server. One static binary; the image is distroless (about 23 MB).
+- `github.com/ClickHouse/clickhouse-go/v2` over the native protocol: columnar batch inserts (`[]int64` milliseconds straight into `DateTime64(3)`), native query parameters (`{p0:String}`, arrays included), and the `_sel` external table for the selected series.
+- `github.com/zeebo/xxh3` for series ids, `golang.org/x/sync/errgroup` for concurrent sub-queries. JSON responses are written by `internal/jsonw` to keep key order and number formatting stable.
+- Regexp filters are validated with RE2 (Go `regexp`), the engine ClickHouse `match()` uses, before any sub-query runs.
 
 ### Layout
 
 ```
 service/tsdb/
-├── DESIGN.md
-├── README.md
-├── pyproject.toml
+├── DESIGN.md, README.md, BENCHMARK.md
 ├── .env.example
+├── Dockerfile                  # distroless image: /tsdb serve | migrate | healthcheck
+├── go.mod, go.sum
 ├── sql/
 │   ├── 001_schema.sql          # the DDL above
-│   └── 002_retention.sql       # per-metric TTL rules (template)
-├── src/tsdb/
-│   ├── main.py                 # FastAPI app, lifespan (ClickHouse client)
-│   ├── config.py               # env settings (pydantic-settings)
-│   ├── ch.py                   # async ClickHouse client
-│   ├── store/                  # storage backends behind one interface (TSDB_BACKEND)
-│   │   ├── __init__.py         # Store interface, open/close/get
-│   │   ├── clickhouse.py       # ClickHouse: SQL from query/resolve.py and query/plan.py
-│   │   ├── postgres.py         # Postgres: partitions, COPY + upsert, maintenance loop
-│   │   └── pg_sql.py           # Postgres versions of the step 1 / step 2 SQL
-│   ├── migrate.py              # `uv run tsdb-migrate [--database NAME]`: applies sql/*.sql
-│   ├── ingest/
-│   │   ├── parser.py           # line → Point + validation (caching LineParser)
-│   │   ├── series.py           # xxh3 series id, per-worker series cache
-│   │   ├── writer.py           # columnar batch, split by day, series-then-points inserts
-│   │   └── pipeline.py         # streaming body, gzip detection, line splitting, batching
-│   ├── query/
-│   │   ├── models.py           # pydantic request models
-│   │   ├── parse.py            # time ("1h-ago"), downsample spec, aggregators, tag filters
-│   │   ├── url.py              # GET m= syntax → sub-query
-│   │   ├── resolve.py          # step 1: series lookup SQL
-│   │   ├── plan.py             # step 2: points SQL (SQL vs Python aggregation)
-│   │   ├── assemble.py         # step 3: groups, Python aggregation, fill, dps formatting
-│   │   └── run.py              # validate all sub-queries, run them concurrently
-│   └── api/
-│       └── routes.py           # POST/GET /api/query, POST /api/ingest, GET /api/health
-└── tests/
-    ├── test_parser.py          # line format edge cases, batching, collisions
-    ├── test_query_parse.py     # time/downsample/filter parsing, generated SQL, fill, GET syntax
-    └── test_e2e.py             # app against ClickHouse in a throwaway tsdb_test database
+│   ├── 002_retention.sql       # per-metric TTL rules (template)
+│   └── embed.go                # embeds the files into the binary
+├── cmd/tsdb/main.go            # `tsdb serve | migrate [--database NAME] | healthcheck`
+├── internal/
+│   ├── config/                 # environment + .env settings
+│   ├── ingest/                 # parser.go, series.go (xxh3 + cache), batch.go, pipeline.go
+│   ├── query/                  # model.go (validation), parse.go, url.go, assemble.go, run.go
+│   ├── store/                  # clickhouse.go, chsql.go (step 1 / step 2 SQL), opentsdb.go
+│   ├── api/                    # server.go (routes); e2e_test.go, opentsdb_test.go
+│   └── jsonw/                  # ordered JSON, number format, repr() quoting
+├── testdata/series_ids.tsv     # fixed series ids: must never change
+└── bench/
+    ├── httpbench/, run.sh      # HTTP benchmark against the image
+    └── results-*.json[l]
 ```
 
 ### Configuration (environment)
 
+Settings come from the environment and `./.env` (the environment wins).
+
 | Variable | Default | |
 |---|---|---|
-| `TSDB_BACKEND` | `clickhouse` | `clickhouse` or `postgres` |
-| `CH_URL` | `http://localhost:18123` | ClickHouse HTTP endpoint (local dev compose) |
-| `CH_USER`, `CH_PASSWORD` | — | |
+| `TSDB_BACKEND` | `clickhouse` | `clickhouse` or `opentsdb` |
+| `OPENTSDB_URL` | — | `TSDB_BACKEND=opentsdb` only |
+| `CH_NATIVE_URL` | `clickhouse://localhost:19000` | ClickHouse native endpoint (local dev compose); `?secure=true` for TLS (port 9440) |
+| `CH_USER`, `CH_PASSWORD` | `default`, — | |
 | `CH_DATABASE` | `tsdb` | |
-| `PG_URL` | `postgresql://localhost:15432/pmsonline` | Postgres database (local dev compose) |
-| `PG_USER`, `PG_PASSWORD` | — | |
-| `PG_SCHEMA` | `tsdb` | schema that holds the tables |
-| `PG_POOL_SIZE` | `10` | connections per worker |
-| `PG_MAINTENANCE_INTERVAL_S` | `3600` | partition upkeep and retention; `0` disables |
 | `TSDB_API_KEY` | — | required header `X-API-Key`. Empty disables the check (dev only). |
 | `TSDB_MAX_RETENTION_DAYS` | `400` | longest TTL of any metric; older points are rejected at ingest. Retention itself is the TTL rules in ClickHouse. |
-| `TSDB_FUTURE_TOLERANCE` | `10m` | |
+| `TSDB_FUTURE_TOLERANCE_S` | `600` | points further in the future are rejected |
 | `TSDB_MAX_TAGS` | `8` | |
-| `TSDB_MAX_BODY` | `512MB` | uncompressed |
+| `TSDB_MAX_BODY` | `536870912` | bytes, uncompressed |
 | `TSDB_BATCH_ROWS` | `200000` | |
-| `TSDB_SERIES_CACHE` | `2000000` | per worker |
+| `TSDB_SERIES_CACHE` | `1000000` | series ids remembered per process |
+| `TSDB_MAX_ERRORS` | `100` | rejected lines listed in an ingest response |
 | `TSDB_MAX_SERIES_PER_QUERY` | `20000` | |
 | `TSDB_MAX_POINTS` | `5000000` | per query response |
 | `TSDB_QUERY_CONCURRENCY` | `8` | sub-queries in flight per request |
+| `TSDB_QUERY_TIMEOUT_S` | `30` | ClickHouse `max_execution_time`; OpenTSDB request timeout |
+| `TSDB_LISTEN` | `:8080` | listen address |
+| `TSDB_INGEST_CONCURRENCY` | `16` | ingest requests processed at once (each holds up to two batches of `TSDB_BATCH_ROWS`); more wait |
+| `CH_MAX_CONNS` | `32` | ClickHouse connection pool |
+| `CH_COMPRESSION` | `lz4` | `lz4`, `zstd` or `none` on the native protocol |
 
 ### Security
 
@@ -528,6 +494,8 @@ service/tsdb/
 
 ## Testing
 
+`go test ./...` runs everything. `internal/ingest` checks series ids against `testdata/series_ids.tsv`.
+
 - **Unit:** parser (seconds vs ms, negative and float values, bad tags, duplicate keys, too many tags), downsample spec parsing, relative time parsing, filter-to-SQL translation, fill generation.
 - **End-to-end** against the dev ClickHouse:
   1. Ingest a file, query it back, and compare with hand-computed 5-minute sums and averages.
@@ -536,7 +504,7 @@ service/tsdb/
   4. Send a corrected value for one timestamp and check the latest value wins.
   5. Query with `explicitTags` against series that carry an extra tag key, and check they are excluded.
   6. Query `intf=*` with `aggregator: sum` and `aggregator: none`, and check grouping and `aggregateTags`.
-- **Load:** replay one real `traffic5m` cycle (millions of lines) and measure lines/s per worker and parts created per insert.
+- **Load:** `bench/run.sh` posts 20 M lines to the image over HTTP and reports throughput, CPU, memory and query latency (see `BENCHMARK.md`).
 
 ---
 
@@ -554,7 +522,7 @@ service/tsdb/
 ## Open questions
 
 1. **Retention:** what is the default for raw 5-minute points (400 days is a placeholder), and which metrics need their own TTL rule? At about 6 GB/day, a year is about 2.2 TB before rollups.
-2. **Scale:** how many series will actually be sent (all 2.8 M interfaces or a subset), and which other pollers (nokia PM data, uptime) will send to this service? This sets worker count and cache size.
+2. **Scale:** how many series will actually be sent (all 2.8 M interfaces or a subset), and which other pollers (nokia PM data, uptime) will send to this service? This sets replica count and cache size.
 3. **Counters:** will anyone send raw 64-bit counters? If so, values above 2⁵³ lose precision in `Float64`. Options are an extra `Int64`/`UInt64` column for integer metrics, or requiring deltas or rates (the current snmptk behaviour).
 4. **Unknown metric behaviour:** keep "empty result", or match OpenTSDB's 400 for strict compatibility with existing clients?
 5. **Shipping:** do pollers POST files directly after each run, or does a small shipper watch the `.tsdb` output directories and retry on failure? The second survives service downtime without changing the pollers.

@@ -9,6 +9,7 @@ import type { ChatMessage, Part, TablePart, ToolPart } from "../../hooks/useChat
 import { useChatCtx } from "../../hooks/chatContext";
 import { fmtTime } from "../../lib/format";
 import { cx, Spinner } from "../ui";
+import { ListDraftCard } from "./ListDraftCard";
 
 // echarts is large; load it only when a chart appears in the conversation.
 const ChatChart = lazy(() => import("./ChatChart"));
@@ -30,6 +31,7 @@ const TOOL_LABEL: Record<string, string> = {
   fleet_overview: "Loading fleet overview",
   describe_schema: "Reading data dictionary",
   show_chart: "Drawing chart",
+  propose_worklist: "Drafting worklist",
 };
 
 const EXAMPLES = [
@@ -135,6 +137,8 @@ function PartView({ p }: { p: Part }) {
           <ChatChart p={p} />
         </Suspense>
       );
+    case "list_draft":
+      return <ListDraftCard p={p} />;
     case "notice":
       return <div className="text-xs italic text-zinc-500">{p.text}</div>;
     case "error":
@@ -304,9 +308,11 @@ function MessageView({ m }: { m: ChatMessage }) {
       </div>
     );
   }
-  // Charts and tables render after the text of the answer so the narrative comes first.
-  const tables = [...m.parts.filter((p) => p.kind === "chart"), ...m.parts.filter((p) => p.kind === "table")];
-  const rest = m.parts.filter((p) => p.kind !== "table" && p.kind !== "chart");
+  // Charts, tables and list drafts render after the text of the answer so the narrative comes first.
+  const after = (p: Part) => p.kind === "table" || p.kind === "chart" || p.kind === "list_draft";
+  const tables = [...m.parts.filter((p) => p.kind === "list_draft"), ...m.parts.filter((p) => p.kind === "chart"),
+    ...m.parts.filter((p) => p.kind === "table")];
+  const rest = m.parts.filter((p) => !after(p));
   return (
     <div className="flex flex-col gap-2">
       {rest.map((p, i) => <PartView key={i} p={p} />)}

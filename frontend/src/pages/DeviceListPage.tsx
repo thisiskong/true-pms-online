@@ -4,6 +4,9 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, type Params } from "../api/client";
 import type { DeviceRow } from "../api/types";
 import { DataTable, type Column } from "../components/DataTable";
+import { deviceKey } from "../api/lists";
+import { AddToList } from "../components/lists/AddToList";
+import { SaveAsList } from "../components/lists/SaveAsList";
 import { FacetSelect } from "../components/FacetSelect";
 import { Button, Card, ErrorBox, Field, inputCls, Pagination, Spinner, StatusBadge, PAGE_CLS } from "../components/ui";
 import { ago, fmtTime } from "../lib/format";
@@ -108,9 +111,14 @@ export function DeviceListPage() {
               </Button>
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+          <AddToList type="device" label={`Add these ${(list.data?.items.length ?? 0).toLocaleString()} to list`}
+            keys={(list.data?.items ?? []).map((r) => deviceKey(r.id))} />
+          <SaveAsList view="devices" />
           <a href={api.exportUrl(exportParams)} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50">
             ⤓ Export CSV
           </a>
+          </div>
         </div>
         <div className="px-1">
           {list.error ? <div className="p-4"><ErrorBox error={list.error} /></div> : (

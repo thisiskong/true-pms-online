@@ -21,6 +21,8 @@ class Settings(BaseSettings):
   pg_pool_min: int = 1
   pg_pool_max: int = 5
   pg_statement_timeout_ms: int = 15000
+  # Worklists: read-write database for the app's own data (never the synced pmsonline). Empty = lists are off.
+  app_db_dsn: str = ""
 
   llm_provider: str = "anthropic"  # anthropic | openrouter
   openrouter_api_key: str = ""

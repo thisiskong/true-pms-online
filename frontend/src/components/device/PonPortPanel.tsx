@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { api } from "../../api/client";
@@ -11,6 +11,8 @@ import { Modal } from "../Modal";
 import { Card, cx, Empty, ErrorBox, inputCls, Spinner, StatusBadge } from "../ui";
 import { FiberCard } from "../fiber/FiberCard";
 import { REV_COLS } from "./InterfaceTable";
+import { AddToList } from "../lists/AddToList";
+import { ponportKey } from "../../api/lists";
 
 const COLUMNS: Column<PonPort>[] = [
   { key: "ponport", header: "PON port", sortable: true, render: (r) => <span className="font-mono text-xs text-zinc-700">{r.ponport ?? "—"}</span> },
@@ -230,6 +232,7 @@ function PonPortModal({ deviceId, port, onClose }: { deviceId: number; port: Pon
   return (
     <Modal wide title={`${port.ifname ?? port.ponport ?? port.id}`} onClose={onClose}
       subtitle={<>{port.ifalias || port.ifdescr || "No description"}{port.ponport && <> · PON port <code>{port.ponport}</code></>}</>}>
+      {port.ponport && <div className="mb-3 flex justify-end"><AddToList type="ponport" keys={[ponportKey(deviceId, port.ponport)]} /></div>}
       <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4">
         <Stat label="Port">
           <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -352,13 +355,17 @@ function PortsCard({ items, byClass, oper, onOper }: {
   );
 }
 
-export function PonPortPanel({ deviceId }: { deviceId: number }) {
+/** initialPort: open this port's popup once the ports load (links from a worklist: ?tab=ponports&port=0-0-2-13). */
+export function PonPortPanel({ deviceId, initialPort, onPortClosed }: { deviceId: number; initialPort?: string | null; onPortClosed?: () => void }) {
   const q = useQuery({ queryKey: ["ponports", deviceId], queryFn: () => api.ponports(deviceId) });
   const [oper, setOper] = useState("");
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<PonPort | null>(null);
 
   const items = useMemo(() => q.data?.items ?? [], [q.data]);
+  useEffect(() => {
+    if (initialPort && items.length) setPicked(items.find((p) => p.ponport === initialPort) ?? null);
+  }, [initialPort, items]);
   const byOper = useMemo(() => count(items, (p) => p.ifoper), [items]);
   const byClass = useMemo(() => count(items, opticLabel), [items]);
   const filtered = useMemo(() => {
@@ -430,12 +437,14 @@ export function PonPortPanel({ deviceId }: { deviceId: number }) {
             ))}
           </div>
           <span className="ml-auto text-xs text-zinc-400">Click a port to see its subscribers and history</span>
+          <AddToList type="ponport" label={`Add ${num(filtered.length)} shown to list`}
+            keys={filtered.filter((p) => p.ponport).map((p) => ponportKey(deviceId, p.ponport!))} />
         </div>
         <DataTable columns={columns} rows={table.rows} rowKey={(r) => r.id} dense onRowClick={setPicked}
           sort={table.sort} order={table.order} onSort={table.onSort} empty="No PON ports match" />
         {q.data?.truncated && <p className="pt-2 text-xs text-zinc-400">Showing the first 1,000 PON ports.</p>}
       </Card>
-      {picked && <PonPortModal deviceId={deviceId} port={picked} onClose={() => setPicked(null)} />}
+      {picked && <PonPortModal deviceId={deviceId} port={picked} onClose={() => { setPicked(null); if (initialPort) onPortClosed?.(); }} />}
     </div>
   );
 }

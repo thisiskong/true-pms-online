@@ -2,7 +2,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { Params } from "../api/client";
-import { fiberApi, type Attribution, type FacetValue, type FiberSummary, type Level, type Suspect } from "../api/fiber";
+import { fiberApi, type Attribution, type FiberSummary, type Level, type Suspect } from "../api/fiber";
+import { AddToList } from "../components/lists/AddToList";
+import { SaveSuspectsAsList, scopeFromUrl, ScopeBar } from "../components/fiber/FiberScope";
 import { BadOnuList } from "../components/fiber/BadOnuList";
 import { DataTable, type Column } from "../components/DataTable";
 import { ScoreHistogram } from "../components/fiber/FiberCharts";
@@ -11,7 +13,6 @@ import { Badge, Button, Card, cx, ErrorBox, Field, inputCls, Pagination, Spinner
 import { num } from "../lib/format";
 
 const LEVELS: Level[] = ["l2", "l1", "device"];
-const FILTERS = ["region", "province", "vendor"] as const;
 
 const pct = (v: number | null | undefined, d = 0) => (v == null ? "—" : `${(v * 100).toFixed(d)}%`);
 const where = (r: Suspect) => (
@@ -74,7 +75,7 @@ function Delta({ now, prev, invert = true }: { now: number | undefined; prev: nu
   return <span className={cx("text-xs font-medium tabular-nums", good ? "text-emerald-600" : "text-red-600")}>{d < 0 ? "▼" : "▲"} {num(Math.abs(d))}</span>;
 }
 
-function Kpi({ label, value, sub, delta, tone, title }: { label: string; value: ReactNode; sub?: ReactNode; delta?: ReactNode; tone?: string; title?: string }) {
+function Kpi({ label, value, sub, delta, tone, title, net }: { label: string; value: ReactNode; sub?: ReactNode; delta?: ReactNode; tone?: string; title?: string; net?: ReactNode }) {
   return (
     <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-sm" title={title}>
       <div className="text-xs text-zinc-500">{label}</div>
@@ -83,6 +84,7 @@ function Kpi({ label, value, sub, delta, tone, title }: { label: string; value: 
         {delta}
       </div>
       {sub && <div className="mt-0.5 text-[11px] text-zinc-400">{sub}</div>}
+      {net != null && <div className="mt-1 border-t border-zinc-100 pt-1 text-[11px] text-zinc-400">Network: {net}</div>}
     </div>
   );
 }
@@ -91,17 +93,23 @@ function KpiStrip({ s }: { s: FiberSummary }) {
   const p = s.prev;
   const mae = s.model.holdout_mae_db;
   const vs = p ? `vs ${runShort(p.date, p.window)}${p.days < s.window ? ` (${p.days}-day run)` : ""}` : undefined;
+  const n = s.network;
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-      <Kpi label="ONUs scored" value={num(s.onus)} sub={`${s.days.length} of ${s.window} days · mean confidence ${s.mean_conf.toFixed(2)}`} />
+      <Kpi label="ONUs scored" value={num(s.onus)} sub={`${s.days.length} of ${s.window} days · mean confidence ${s.mean_conf.toFixed(2)}`}
+        net={n && <>{num(n.onus)} · {pct(s.onus / (n.onus || 1), 1)} in filter</>} />
       <Kpi label={`Bad ONUs (score ≤ ${s.bad_threshold})`} value={num(s.bad_onus)} tone="text-red-600"
-        sub={<>{pct(s.global_bad_rate, 2)} of scored{vs && <> · {vs}</>}</>} delta={<Delta now={s.bad_onus} prev={p?.bad_onus} />} />
-      <Kpi label="Suspect L2 segments" value={num(s.suspects.l2)} delta={<Delta now={s.suspects.l2} prev={p?.suspects.l2} />} sub={vs} />
-      <Kpi label="Suspect L1 / PON" value={num(s.suspects.l1)} delta={<Delta now={s.suspects.l1} prev={p?.suspects.l1} />} sub={vs} />
-      <Kpi label="Suspect OLTs" value={num(s.suspects.device)} delta={<Delta now={s.suspects.device} prev={p?.suspects.device} />} sub={vs} />
+        sub={<>{pct(s.global_bad_rate, 2)} of scored{vs && <> · {vs}</>}</>} delta={<Delta now={s.bad_onus} prev={p?.bad_onus} />}
+        net={n && <>{num(n.bad_onus)} · {pct(n.global_bad_rate, 2)}</>} />
+      <Kpi label="Suspect L2 segments" value={num(s.suspects.l2)} delta={<Delta now={s.suspects.l2} prev={p?.suspects.l2} />} sub={vs}
+        net={n && num(n.suspects.l2)} />
+      <Kpi label="Suspect L1 / PON" value={num(s.suspects.l1)} delta={<Delta now={s.suspects.l1} prev={p?.suspects.l1} />} sub={vs}
+        net={n && num(n.suspects.l1)} />
+      <Kpi label="Suspect OLTs" value={num(s.suspects.device)} delta={<Delta now={s.suspects.device} prev={p?.suspects.device} />} sub={vs}
+        net={n && num(n.suspects.device)} />
       <Kpi label="Expected-Rx model error" value={mae != null ? `${mae.toFixed(2)} dB` : "—"} tone={mae != null && mae > 1.5 ? "text-amber-600" : undefined}
         title="Mean absolute error of the expected-Rx model on held-out PON ports. Target is below 1.5 dB."
-        sub={<>target &lt; 1.5 dB · baseline {s.model.baseline_mae_db?.toFixed(2) ?? "—"}{s.model.mae_drift_db ? ` · drift ${s.model.mae_drift_db.toFixed(2)}` : ""}</>} />
+        sub={<>{n && "whole network · "}target &lt; 1.5 dB · baseline {s.model.baseline_mae_db?.toFixed(2) ?? "—"}{s.model.mae_drift_db ? ` · drift ${s.model.mae_drift_db.toFixed(2)}` : ""}</>} />
     </div>
   );
 }
@@ -172,18 +180,6 @@ function ModelPanel({ s }: { s: FiberSummary }) {
   );
 }
 
-function FacetSelect({ label, value, options, onChange }: { label: string; value: string; options: FacetValue[] | undefined; onChange: (v: string) => void }) {
-  const list = value && !(options ?? []).some((o) => o.value === value) ? [{ value, count: 0 }, ...(options ?? [])] : options ?? [];
-  return (
-    <Field label={label}>
-      <select className={inputCls} value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">All</option>
-        {list.map((o) => <option key={o.value} value={o.value}>{o.value} ({o.count})</option>)}
-      </select>
-    </Field>
-  );
-}
-
 export function FiberPage() {
   const [sp, setSp] = useSearchParams();
   const navigate = useNavigate();
@@ -215,9 +211,9 @@ export function FiberPage() {
   }, [qDraft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runs = useQuery({ queryKey: ["fiberRuns"], queryFn: fiberApi.runs, staleTime: 300_000 });
-  const summary = useQuery({ queryKey: ["fiberSummary", date], queryFn: () => fiberApi.summary(date), staleTime: 300_000 });
-  const params: Params = { date, level, page, size, sort, order, q };
-  for (const f of FILTERS) params[f] = sp.get(f);
+  const scope = scopeFromUrl(sp);
+  const summary = useQuery({ queryKey: ["fiberSummary", date, scope], queryFn: () => fiberApi.summary({ date, ...scope }), staleTime: 300_000, placeholderData: keepPreviousData });
+  const params: Params = { date, level, page, size, sort, order, q, ...scope };
   const list = useQuery({
     queryKey: ["fiberSuspects", params],
     queryFn: ({ signal }) => fiberApi.suspects(params, signal),
@@ -233,6 +229,16 @@ export function FiberPage() {
     navigate(`/devices/${r.device_id}?${p}`);
   };
   const { page: _p, size: _s, ...csvParams } = params;
+  const { sort: _so, order: _o, level: _l, ...keyParams } = csvParams;
+  const listType = level === "device" ? "device" : "ponport";
+  const columns: Column<Suspect>[] = [...COLUMNS[level], {
+    key: "list", header: "", render: (r) => r.list_keys?.length ? (
+      <span onClick={(e) => e.stopPropagation()}>
+        <AddToList compact type={listType} keys={r.list_keys}
+          label={level === "device" ? "Add this OLT to a list" : `Add its PON port${r.list_keys.length > 1 ? "s" : ""} to a list`} />
+      </span>
+    ) : null,
+  }];
   const s = summary.data;
 
   if (summary.error) {
@@ -267,6 +273,8 @@ export function FiberPage() {
         </div>
       </div>
 
+      <ScopeBar scope={scope} summary={s} onChange={(patch) => update({ ...patch, page: null, opage: null })} />
+
       {s ? <KpiStrip s={s} /> : <div className="flex h-[76px] items-center justify-center"><Spinner /></div>}
 
       <div className="grid gap-4 lg:grid-cols-5">
@@ -284,7 +292,7 @@ export function FiberPage() {
       </div>
 
       {att && (
-        <BadOnuList att={att} date={date} page={Number(sp.get("opage") ?? 1)} sort={sp.get("osort") ?? "score"}
+        <BadOnuList att={att} date={date} scope={scope} page={Number(sp.get("opage") ?? 1)} sort={sp.get("osort") ?? "score"}
           order={(sp.get("oorder") ?? "asc") as "asc" | "desc"} q={sp.get("oq") ?? ""} onChange={update}
           onClose={() => update({ att: null, opage: null, osort: null, oorder: null, oq: null })} />
       )}
@@ -304,11 +312,8 @@ export function FiberPage() {
               <input className={inputCls} placeholder="OLT, L1, L2 or site" value={qDraft} onChange={(e) => setQDraft(e.target.value)} />
             </Field>
           </div>
-          {FILTERS.map((f) => (
-            <FacetSelect key={f} label={f[0].toUpperCase() + f.slice(1)} value={sp.get(f) ?? ""} options={list.data?.facets[f]}
-              onChange={(v) => update({ [f]: v, page: null })} />
-          ))}
-          <div className="flex items-end justify-end">
+          <div className="col-span-2 flex items-end justify-end gap-2 sm:col-span-2 lg:col-span-4">
+            <SaveSuspectsAsList level={level} params={keyParams} total={list.data?.total ?? 0} />
             <a href={fiberApi.suspectsCsvUrl(csvParams)}
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 shadow-sm transition-colors hover:bg-zinc-100">⬇ CSV</a>
           </div>
@@ -316,7 +321,7 @@ export function FiberPage() {
         <p className="px-4 pb-2 text-xs text-zinc-500">{LEVEL_NOTE[level]} Ranked by impact (bad ONUs × median excess loss). Click a row to open the OLT's fiber view.</p>
         <div className="px-1">
           {list.error ? <div className="p-4"><ErrorBox error={list.error} /></div> : (
-            <DataTable columns={COLUMNS[level]} rows={list.data?.items ?? []} loading={list.isFetching} dense
+            <DataTable columns={columns} rows={list.data?.items ?? []} loading={list.isFetching} dense
               rowKey={(r) => `${r.device}|${r.l1name ?? ""}|${r.l2name ?? ""}`} sort={sort} order={order} onSort={onSort} onRowClick={open}
               empty="No suspects match these filters" />
           )}

@@ -24,6 +24,8 @@ const AccessPage = lazy(() => import("./pages/AccessPage").then((m) => ({ defaul
 const TsdbPage = lazy(() => import("./pages/TsdbPage").then((m) => ({ default: m.TsdbPage })));
 const OnuPage = lazy(() => import("./pages/OnuPage").then((m) => ({ default: m.OnuPage })));
 const ProfilePage = lazy(() => import("./pages/ProfilePage").then((m) => ({ default: m.ProfilePage })));
+const ListsPage = lazy(() => import("./pages/ListsPage").then((m) => ({ default: m.ListsPage })));
+const ListPage = lazy(() => import("./pages/ListPage").then((m) => ({ default: m.ListPage })));
 const DeviceDashboard = lazy(() => import("./pages/DeviceDashboard").then((m) => ({ default: m.DeviceDashboard })));
 
 
@@ -46,6 +48,8 @@ const router = createBrowserRouter([
       { path: "network/unstable", element: <Suspense fallback={null}><HealthListPage key="unstable" mode="unstable" /></Suspense> },
       { path: "network/flapping", element: <Navigate to="/network/unstable" replace /> },
       { path: "metrics", element: <Suspense fallback={null}><TsdbPage /></Suspense> },
+      { path: "lists", element: <Suspense fallback={null}><ListsPage /></Suspense> },
+      { path: "lists/:id", element: <Suspense fallback={null}><ListPage /></Suspense> },
       { path: "chat", element: <ChatPage /> },
       { path: "profile", element: <Suspense fallback={null}><ProfilePage /></Suspense> },
       { path: "*", element: <Navigate to="/devices" replace /> },

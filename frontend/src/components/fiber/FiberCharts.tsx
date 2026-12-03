@@ -18,6 +18,9 @@ const SPLIT = { lineStyle: { color: "#f4f4f5" } };
 export function ScoreHistogram({ histogram, onPick }: { histogram: Record<string, number>; onPick?: (score: number) => void }) {
   const scores = Array.from({ length: 10 }, (_, i) => i + 1);
   const total = scores.reduce((a, s) => a + (histogram[s] ?? 0), 0) || 1;
+  // log axis floor: a power of ten at or below the smallest bar, so small counts (a filtered scope) still show
+  const smallest = Math.min(1000, ...scores.map((s) => histogram[s] ?? 0).filter((v) => v > 0));
+  const floor = smallest >= 1000 ? 1000 : Math.max(1, 10 ** Math.floor(Math.log10(smallest)));
   return (
     <ReactEChartsCore echarts={echarts} theme={CHART_THEME} style={{ height: 220 }} notMerge
       onEvents={onPick ? { click: (p: { name: string }) => onPick(Number(p.name)) } : undefined}
@@ -32,7 +35,7 @@ export function ScoreHistogram({ histogram, onPick }: { histogram: Record<string
         },
         grid: { left: 8, right: 8, top: 12, bottom: 4, containLabel: true },
         xAxis: { type: "category", data: scores.map(String), axisTick: { show: false }, axisLine: { lineStyle: { color: "#e4e4e7" } }, axisLabel: { color: "#52525b" } },
-        yAxis: { type: "log", logBase: 10, min: 1000, splitLine: SPLIT, axisLabel: { ...AXIS, formatter: (v: number) => (v >= 1e6 ? `${v / 1e6}M` : `${v / 1e3}K`) } },
+        yAxis: { type: "log", logBase: 10, min: floor, splitLine: SPLIT, axisLabel: { ...AXIS, formatter: (v: number) => (v >= 1e6 ? `${v / 1e6}M` : v >= 1e3 ? `${v / 1e3}K` : String(v)) } },
         series: [{
           type: "bar", barMaxWidth: 34,
           data: scores.map((s) => ({ value: histogram[s] ?? 0, itemStyle: { color: scoreTone(s).hex, borderRadius: [3, 3, 0, 0] } })),

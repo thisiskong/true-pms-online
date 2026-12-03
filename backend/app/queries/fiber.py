@@ -243,10 +243,13 @@ def _facets(rows: list[dict[str, Any]], active: dict[str, str | None]) -> dict[s
 
 async def suspects(
   date: str | None, level: str, region: str | None, province: str | None, vendor: str | None, q: str | None,
-  sort: str, order: str, page: int, size: int,
+  sort: str, order: str, page: int, size: int, in_scope: Any = None,
 ) -> dict[str, Any]:
+  """in_scope: optional predicate on a row (fiber_scope.suspect_filter), applied before the filters and facets."""
   run = get_run(date)
   rows = await suspects_all(run, level)
+  if in_scope is not None:
+    rows = [r for r in rows if in_scope(r)]
   active = {"region": region, "province": province, "vendor": vendor}
   facets = _facets(rows, active)
   needle = (q or "").strip().lower()
@@ -373,7 +376,8 @@ async def device_tree(date: str | None, device_id: int) -> dict[str, Any] | None
 
 
 ONU_COLS = """ponport, ontid, l1name, l2name, vendor, score, conf, rx_med, expected_rx, excess_loss, peer_delta_l2,
-  peer_delta_l1, bip_days, days_obs, hw_flag, bad, attributed_to"""
+  peer_delta_l1, bip_days, days_obs, hw_flag, bad, attributed_to,
+  nullif(ranging, 0) AS ranging, len_km, range_mismatch"""  # ranging: OLT-measured distance, m; 0 means no reading
 HW_READINGS = ("tx", "voltage", "temp", "current")
 HW_COLS = ("hw_days", *(f"{n}_med" for n in HW_READINGS), *(f"hw_{n}_days" for n in HW_READINGS))
 _schema_cache: dict[tuple[str, float], set[str]] = {}
@@ -392,7 +396,7 @@ def _onu_cols(run: Run) -> str:
 
 ONU_SORT = {
   "score": "score", "rx_med": "rx_med", "excess_loss": "excess_loss", "peer_delta_l2": "peer_delta_l2",
-  "bip_days": "bip_days", "conf": "conf", "ontid": "try_cast(ontid AS BIGINT)", "ponport": PORT_ORDER, "l2name": "l2name",
+  "bip_days": "bip_days", "conf": "conf", "ranging": "nullif(ranging, 0)", "ontid": "try_cast(ontid AS BIGINT)", "ponport": PORT_ORDER, "l2name": "l2name",
 }
 
 
@@ -435,10 +439,15 @@ ATTRIBUTIONS = ("drop", "l2", "l1", "device", "onu_hw")
 
 async def bad_onus(
   date: str | None, attributed_to: str, q: str | None, sort: str, order: str, page: int, size: int,
+  scope_where: tuple[str, list[Any]] | None = None,
 ) -> dict[str, Any]:
-  """Bad ONUs across all OLTs with one attribution (network-wide list), enriched with device id/province."""
+  """Bad ONUs with one attribution, network-wide or within a scope (fiber_scope.Scope.where()), enriched with
+  device id/province."""
   run = get_run(date)
   where, params = ["bad", "attributed_to = ?"], [attributed_to]
+  if scope_where is not None:
+    where.append(scope_where[0])
+    params += scope_where[1]
   needle = (q or "").strip()
   if needle:
     where.append("(device ILIKE ? OR l1name ILIKE ? OR l2name ILIKE ?)")

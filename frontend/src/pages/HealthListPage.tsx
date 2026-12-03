@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { deviceKey } from "../api/lists";
+import { AddToList } from "../components/lists/AddToList";
+import { SaveAsList } from "../components/lists/SaveAsList";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, type Params } from "../api/client";
 import type { HealthRow, Page, UnstableRow } from "../api/types";
@@ -249,6 +252,13 @@ export function HealthListPage({ mode }: { mode: Mode }) {
             }}>
               Clear {activeFilters} filter{activeFilters > 1 ? "s" : ""}
             </Button>
+          )}
+          {mode !== "unstable" && (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <AddToList type="device" label={`Add these ${num(list.data?.items.length ?? 0)} to list`}
+                keys={((list.data?.items ?? []) as HealthRow[]).map((r) => deviceKey(r.id))} />
+              <SaveAsList view={mode} defaults={{ [m.windowParam]: String(m.defaultWindow) }} />
+            </div>
           )}
         </div>
         <div className="px-1">

@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useLocation } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useChatCtx } from "../hooks/chatContext";
@@ -7,6 +7,7 @@ import { ChatPanel } from "./chat/ChatPanel";
 import { isGroup, NAV } from "./nav";
 import { NavMenu } from "./NavMenu";
 import { ProfileButton } from "./ProfileButton";
+import { ResizeHandle, usePanelWidth } from "./ResizeHandle";
 import { TooltipLayer } from "./TooltipLayer";
 import { cx } from "./ui";
 
@@ -26,15 +27,17 @@ export function Layout() {
   const onChatPage = loc.pathname.startsWith("/chat");
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   useMigrateLocalPrefs();
+  const chatPanel = usePanelWidth("pms.ui.chatPanelWidth", { initial: 440, min: 320, minRest: 480 });
 
   return (
     <div className="flex h-full flex-col">
       {/* relative z-30: backdrop-blur makes the header a stacking context, so the Network menu panel can only
           sit above page content (tables use `relative`) if the header itself does. */}
       <header className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-zinc-200 bg-white/80 px-3 text-zinc-900 backdrop-blur sm:gap-4 sm:px-5">
-        <NavLink to="/devices" className="flex items-center gap-2 font-semibold tracking-tight">
+        {/* "/" redirects to the start page chosen on the profile page */}
+        <Link to="/" title="Start page" className="flex items-center gap-2 font-semibold tracking-tight">
           <img src="/true-logo.png" alt="True" className="h-7 w-auto" />
-        </NavLink>
+        </Link>
         <nav className="flex items-center gap-1" aria-label="Main">
           {NAV.map((e) => (isGroup(e) ? <NavMenu key={e.label} group={e} /> : <NavItem key={e.to} to={e.to}>{e.label}</NavItem>))}
         </nav>
@@ -57,7 +60,10 @@ export function Layout() {
           <Outlet />
         </main>
         {drawerOpen && !onChatPage && (
-          <aside className="fixed inset-0 top-14 z-20 flex w-full flex-col border-l border-zinc-200 bg-white shadow-xl sm:static sm:z-auto sm:w-[440px] sm:shadow-none">
+          // Full screen on phones; from sm up a resizable column (width in --chat-w, remembered per browser).
+          <aside style={{ "--chat-w": `${chatPanel.width}px` } as React.CSSProperties}
+            className="fixed inset-0 top-14 z-20 flex w-full flex-col border-l border-zinc-200 bg-white shadow-xl sm:relative sm:inset-auto sm:z-auto sm:w-(--chat-w) sm:shrink-0 sm:shadow-none">
+            <ResizeHandle panel={chatPanel} label="Resize assistant panel" />
             <div className="flex h-11 shrink-0 items-center justify-between border-b border-zinc-200 px-4">
               <span className="text-sm font-semibold text-zinc-700">Assistant</span>
               <div className="flex items-center gap-1">

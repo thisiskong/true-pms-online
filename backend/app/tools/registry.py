@@ -16,6 +16,7 @@ from app.queries.devices import DeviceFilters
 from app.queries.models import now_bkk_naive
 from app.queries.schema_doc import SCHEMA_DOC
 from app.tools import fiber_tools as ft
+from app.tools import list_tools as lt
 
 MAX_RESULT_BYTES = 20_000
 
@@ -471,6 +472,15 @@ TOOLS: list[ToolDef] = [
     "never write SVG, Mermaid, chart code or ASCII charts. Use numbers taken from tool results in this conversation. "
     "For pie charts with many slices, keep the top ~10 and group the rest as 'Other'.",
     ShowChartIn, show_chart, chat_only=True),
+  ToolDef("propose_worklist",
+    "Draft a worklist (a saved list in the user's My lists) when the user asks to save, keep or make a list of "
+    "devices or PON ports. Shows the user a card with a Create list button: NOTHING is saved until they click it. "
+    "Either items (a fixed list of device ids, or OLT device id + PON port / L1 name, taken from tool results in "
+    "this conversation; at most 500) or view + filters (a smart list of devices that stays current: view devices = "
+    "the device filters, reboots = rebooted within since_hours, unreachable = no ping for not_seen_for_hours). "
+    "Prefer a smart list when the set is defined by device filters; use the same exact filter values as the "
+    "device tools.",
+    lt.ProposeWorklistIn, lt.propose_worklist, chat_only=True),
 ]
 
 MCP_TOOLS: list[ToolDef] = [t for t in TOOLS if not t.chat_only]

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import type { Params } from "../../api/client";
 import { fiberApi, type Attribution, type BadOnuRow } from "../../api/fiber";
 import { DataTable, type Column } from "../DataTable";
 import { Button, Card, cx, ErrorBox, Field, inputCls, Pagination } from "../ui";
 import { num } from "../../lib/format";
-import { ATTRIBUTION, Db, hwFaults, ScoreChip } from "./score";
+import { ATTRIBUTION, Db, Distance, hwFaults, ScoreChip } from "./score";
 
 const mono = (v: string | null | undefined, c = "text-zinc-700") => <span className={cx("font-mono text-xs", c)}>{v ?? "—"}</span>;
 
@@ -16,6 +17,7 @@ const COLUMNS: Column<BadOnuRow>[] = [
   { key: "ponport", header: "PON", sortable: true, render: (r) => mono(r.ponport) },
   { key: "ontid", header: "ONT", sortable: true, render: (r) => <span className="tabular-nums">{r.ontid}</span> },
   { key: "l2name", header: "L2", sortable: true, render: (r) => mono(r.l2name, "text-zinc-600") },
+  { key: "ranging", header: "Distance (km)", sortable: true, render: (r) => <Distance m={r.ranging} lenKm={r.len_km} mismatch={r.range_mismatch} /> },
   { key: "vendor", header: "Vendor", render: (r) => <span className="text-zinc-600">{r.vendor ?? "—"}</span> },
   { key: "rx_med", header: "Rx", sortable: true, render: (r) => <span className={cx("tabular-nums", r.rx_med != null && r.rx_med < -28 && "font-semibold text-red-600")}>{r.rx_med?.toFixed(1) ?? "—"}</span> },
   { key: "expected_rx", header: "Expected", render: (r) => <span className="tabular-nums text-zinc-500">{r.expected_rx?.toFixed(1) ?? "—"}</span> },
@@ -42,9 +44,10 @@ const NOTE: Record<Attribution, string> = {
   onu_hw: "Isolated bad ONUs whose own hardware readings (Tx, voltage, temperature or current) are out of range: likely the ONU, not the fiber.",
 };
 
-/** Network-wide list of bad ONUs with one likely location. Row click opens the ONU on its OLT's Fiber health tab. */
-export function BadOnuList({ att, date, page, sort, order, q, onChange, onClose }: {
-  att: Attribution; date?: string; page: number; sort: string; order: "asc" | "desc"; q: string;
+/** Bad ONUs with one likely location, network-wide or within the page's scope (worklist / region / province /
+ * vendor). Row click opens the ONU on its OLT's Fiber health tab. */
+export function BadOnuList({ att, date, scope, page, sort, order, q, onChange, onClose }: {
+  att: Attribution; date?: string; scope?: Params; page: number; sort: string; order: "asc" | "desc"; q: string;
   onChange: (patch: Record<string, string | number | null>) => void; onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -57,7 +60,7 @@ export function BadOnuList({ att, date, page, sort, order, q, onChange, onClose 
     return () => clearTimeout(t);
   }, [qDraft]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const params = { attributed_to: att, date, q, sort, order, page, size };
+  const params = { ...scope, attributed_to: att, date, q, sort, order, page, size };
   const list = useQuery({
     queryKey: ["fiberBadOnus", params],
     queryFn: ({ signal }) => fiberApi.badOnus(params, signal),

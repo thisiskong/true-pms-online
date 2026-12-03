@@ -6,7 +6,7 @@ import { DataTable, type Column } from "../DataTable";
 import { Card, cx, Empty, ErrorBox, Pagination, Spinner } from "../ui";
 import { OltSummary } from "./OltSummary";
 import { OnuDrawer } from "./OnuDrawer";
-import { ATTRIBUTION, AttributionBadge, BadShare, BAD_SCORE, Db, NoRx, runLabel, ScoreChip } from "./score";
+import { ATTRIBUTION, AttributionBadge, BadShare, BAD_SCORE, Db, Distance, NoRx, runLabel, ScoreChip } from "./score";
 import { usePref } from "../../lib/prefs";
 
 type Sel = { ponport: string; l1name: string | null; l2name?: string | null } | null;
@@ -16,6 +16,7 @@ const ONU_COLS: Column<OnuScoreRow>[] = [
   { key: "ponport", header: "PON", sortable: true, render: (r) => <span className="font-mono text-xs">{r.ponport}</span> },
   { key: "ontid", header: "ONT", sortable: true, render: (r) => <span className="tabular-nums">{r.ontid}</span> },
   { key: "l2name", header: "L2", sortable: true, render: (r) => <span className="font-mono text-xs text-zinc-600">{r.l2name ?? "—"}</span> },
+  { key: "ranging", header: "Distance (km)", sortable: true, render: (r) => <Distance m={r.ranging} lenKm={r.len_km} mismatch={r.range_mismatch} /> },
   { key: "rx_med", header: "Rx", sortable: true, render: (r) => r.rx_med == null ? <NoRx /> : <span className={cx("tabular-nums", r.rx_med < -28 && "font-semibold text-red-600")}>{r.rx_med.toFixed(1)}</span> },
   { key: "expected_rx", header: "Expected", render: (r) => <span className="tabular-nums text-zinc-500">{r.expected_rx?.toFixed(1) ?? "—"}</span> },
   { key: "excess_loss", header: "Excess", sortable: true, render: (r) => <Db v={r.excess_loss} unit={false} /> },

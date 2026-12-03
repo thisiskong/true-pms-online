@@ -38,6 +38,20 @@ export interface FiberSummary {
   };
   inventory: { no_odn?: number; topology_mismatch?: number; l2_multi_device?: number; range_mismatch?: number };
   prev: { date: string; window: number; days: number; bad_onus: number; onus: number; suspects: Partial<Record<Level, number>> } | null;
+  /** With a scope (worklist / region / province / vendor): the whole-network figures; the fields above are the scope's. */
+  network: Pick<FiberSummary, "onus" | "bad_onus" | "global_bad_rate" | "mean_conf" | "unscored_onus" | "suspects" | "attributed"> | null;
+  scope: FiberScope | null;
+  /** OLTs per value, within the worklist and the other two filters. */
+  facets: Record<ScopeFacet, FacetValue[]>;
+}
+
+export type ScopeFacet = "region" | "province" | "vendor";
+
+export interface FiberScope {
+  /** OLTs in scope. */
+  olts: number;
+  filters: Partial<Record<ScopeFacet, string>>;
+  list?: { id: number; name: string; type: "device" | "ponport"; kind: "fixed" | "smart"; members: number; with_fiber: number };
 }
 
 export interface Suspect {
@@ -65,6 +79,8 @@ export interface Suspect {
   bad_rate_shrunk: number;
   p_value: number;
   impact: number;
+  /** Worklist keys this row stands for: the OLT (device level) or its PON port(s) (L1, L2). */
+  list_keys?: string[];
 }
 
 export interface FacetValue {
@@ -80,6 +96,7 @@ export interface SuspectPage {
   size: number;
   total: number;
   facets: Record<"region" | "province" | "vendor", FacetValue[]>;
+  list_type: "device" | "ponport";
 }
 
 export interface TreeL2 {
@@ -151,6 +168,11 @@ export interface OnuScoreRow {
   hw_flag: boolean | null;
   bad: boolean | null;
   attributed_to: Attribution | null;
+  /** OLT-measured distance to the ONU, metres (null: no reading; the 0 some vendors report is returned as null). */
+  ranging: number | null;
+  /** L1+L2 length estimated from earlier ranging readings (km), and whether ranging disagrees with it by > 2 km. */
+  len_km: number | null;
+  range_mismatch: boolean | null;
   // ONU hardware readings (window median, days outside the hw_ok range); absent in runs before 2026-11-25.
   hw_days?: number | null;
   tx_med?: number | null; voltage_med?: number | null; temp_med?: number | null; current_med?: number | null;
@@ -182,13 +204,10 @@ export interface OnuScore extends OnuScoreRow {
   bip_log_mean: number | null;
   lc_days: number | null;
   lc_mean: number | null;
-  len_km: number | null;
   split_db: number | null;
   splitratio: number | null;
   l1ratio: number | null;
   l2ratio: number | null;
-  ranging: number | null;
-  range_mismatch: boolean | null;
   dq_no_odn: boolean | null;
   dq_topo_mismatch: boolean | null;
   dq_l2_multi_device: boolean | null;
@@ -225,7 +244,9 @@ export interface OnuDetail {
 
 export const fiberApi = {
   runs: () => get<FiberRun[]>("/fiber/runs"),
-  summary: (date?: string) => get<FiberSummary>("/fiber/summary", { date }),
+  summary: (p: Params) => get<FiberSummary>("/fiber/summary", p),
+  suspectKeys: (p: Params) =>
+    get<{ date: string; level: Level; type: "device" | "ponport"; rows: number; rows_without_keys: number; keys: string[]; truncated: boolean }>("/fiber/suspects/keys", p),
   suspects: (p: Params, signal?: AbortSignal) => get<SuspectPage>("/fiber/suspects", p, signal),
   suspectsCsvUrl: (p: Params) => `/api/fiber/suspects.csv${qs(p)}`,
   tree: (deviceId: number, date?: string) => get<FiberTree>(`/fiber/devices/${deviceId}/tree`, { date }),

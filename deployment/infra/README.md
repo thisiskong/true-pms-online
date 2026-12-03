@@ -26,9 +26,15 @@ docker compose exec postgres psql -U pms -d pmsonline
 
 DSN: `postgresql://pms:<pw>@localhost:15432/pmsonline`
 
+## tsdb service
+
+`docker compose up -d` also starts the time-series service (`service/tsdb`, Go) on `http://localhost:8080` (`TSDB_PORT`), after `tsdb-migrate` has created database `tsdb` in ClickHouse. It talks to ClickHouse over the native protocol (`clickhouse:9000` inside the network) and uses `TSDB_API_KEY` from this `.env`. After changing the service code: `docker compose up -d --build tsdb-migrate tsdb`.
+
 ## Copy the app tables from the remote pmsonline
 
 `sync-app-tables.ps1` backs up the 9 tables the backend reads (`device`, `intf`, `intf_rev`, `device_uptime`, `ponport`, `ponport_rev`, `board`, `odn_onu`, `ticket`) plus `device_reboot_event` (reboot history; about 13 GB in all, `onu_pon_1d` excluded) from the remote `pmsonline` and restores them into the local `postgres`. It needs the VPN for the backup step.
+
+The same container also holds a second database, `pms_app` (role `pms_app`), for the app's own data: worklists (saved lists of devices and PON ports, with each item's status and note). The sync never touches it. It is created on first start when `APP_DB_PASSWORD` is set in `.env`; on an existing volume, run `postgres/initdb/002_app_db.sh` once as its header shows. The backend reads `APP_DB_DSN` and creates its tables on start; without it, lists are off and the rest of the app works as before.
 
 ```powershell
 cd deployment/infra

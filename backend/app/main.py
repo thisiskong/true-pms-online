@@ -19,8 +19,9 @@ from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
 
 from app import db
-from app.api import access, board, chat, devices, fiber, interfaces, me, network, stats, tsdb_proxy
+from app.api import access, board, chat, devices, fiber, interfaces, lists, me, network, stats, tsdb_proxy
 from app.config import get_settings
+from app.lists import db as lists_db
 from app.mcp_server.server import mcp
 from app.users import store as users
 
@@ -41,6 +42,7 @@ mcp_app = mcp.streamable_http_app(
 @asynccontextmanager
 async def lifespan(_: FastAPI):
   await db.open_pool()
+  await lists_db.open_pool()   # optional: logs and carries on if APP_DB_DSN is unset or down
   log.info("MCP user keys loaded: %d", users.load_index())
   flusher = asyncio.create_task(_flush_last_used())
   async with mcp.session_manager.run():
@@ -48,6 +50,7 @@ async def lifespan(_: FastAPI):
   flusher.cancel()
   await users.flush_last_used(force=True)
   await tsdb_proxy.close()
+  await lists_db.close_pool()
   await db.close_pool()
 
 
@@ -98,6 +101,7 @@ api.include_router(access.router)
 api.include_router(network.router)
 api.include_router(interfaces.router)
 api.include_router(board.router)
+api.include_router(lists.router)
 api.include_router(chat.router)
 api.include_router(tsdb_proxy.router)  # before the SPA catch-all below
 

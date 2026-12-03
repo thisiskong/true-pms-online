@@ -10,6 +10,8 @@ import { KV } from "../components/device/KV";
 import { PonPortPanel } from "../components/device/PonPortPanel";
 import { UptimeCard } from "../components/device/UptimeCard";
 import { FiberTab } from "../components/fiber/FiberTab";
+import { AddToList } from "../components/lists/AddToList";
+import { deviceKey } from "../api/lists";
 import { Badge, Breadcrumb, Button, Card, cx, Empty, ErrorBox, Spinner, StatusBadge, PAGE_CLS } from "../components/ui";
 import { useChatCtx } from "../hooks/chatContext";
 import { ago, dash, fmtTime, num } from "../lib/format";
@@ -43,7 +45,10 @@ function Header({ d }: { d: Device }) {
           <span title={fmtTime(d.lastseen)}>last seen {ago(d.lastseen)}</span>
         </div>
       </div>
-      <Button variant="primary" onClick={() => askAboutDevice({ id: d.id, name: d.name })}>✦ Ask about this device</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <AddToList type="device" keys={[deviceKey(d.id)]} />
+        <Button variant="primary" onClick={() => askAboutDevice({ id: d.id, name: d.name })}>✦ Ask about this device</Button>
+      </div>
     </div>
   );
 }
@@ -162,7 +167,7 @@ export function DeviceDashboard() {
       </div>
       )}
 
-      {sumTab === "ponports" && isOlt && <PonPortPanel deviceId={d.id} />}
+      {sumTab === "ponports" && isOlt && <PonPortPanel deviceId={d.id} initialPort={sp.get("port")} onPortClosed={() => setSumTab("ponports")} />}
       {sumTab === "fiber" && isOlt && <FiberTab deviceId={d.id} deviceName={d.name} />}
 
       {sumTab === "interfaces" && (

@@ -243,7 +243,7 @@ export function TsdbPage() {
 }
 
 function backendLabel(b?: TsdbBackend) {
-  return b === "postgres" ? "Postgres" : b === "opentsdb" ? "OpenTSDB" : "ClickHouse";
+  return b === "opentsdb" ? "OpenTSDB" : "ClickHouse";
 }
 
 function HealthBadge({ loading, ok, error, db, backend, version }:
@@ -255,7 +255,7 @@ function HealthBadge({ loading, ok, error, db, backend, version }:
       good ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20" : "bg-rose-50 text-rose-700 ring-rose-600/20")}>
       <span className={cx("size-2 rounded-full", good ? "bg-emerald-500" : "bg-rose-500")} />
       {good ? (backend === "opentsdb" ? `tsdb service up · OpenTSDB ${db ?? "…"}${version ? ` (${version})` : ""}`
-        : `tsdb service up · ${backend === "postgres" ? "schema" : "database"} ${db ?? "…"}`)
+        : `tsdb service up · database ${db ?? "…"}`)
         : error ? "tsdb service unreachable" : `${backendLabel(backend)} unreachable`}
     </span>
   );
@@ -273,17 +273,16 @@ function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: Re
 
 function Overview({ stats }: { stats?: TsdbStats }) {
   const s = stats;
-  const pg = s?.backend === "postgres";
-  const ratio = s && s.disk_bytes && s.uncompressed_bytes && !pg ? s.uncompressed_bytes / s.disk_bytes : null;
+  const ratio = s && s.disk_bytes && s.uncompressed_bytes ? s.uncompressed_bytes / s.disk_bytes : null;
   const perPoint = s?.rows && s.disk_bytes ? `${(s.disk_bytes / s.rows).toFixed(1)} B/point` : "—";
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       <Tile label="Metrics" value={s ? num(s.metrics.length) : "…"} sub="distinct metric names" />
       <Tile label="Series" value={s ? compact(s.series) : "…"} sub="metric + tag combinations" />
-      <Tile label="Points stored" value={s ? compact(s.rows) : "…"} sub={s ? (pg ? `${num(s.parts)} daily partitions · estimate` : `${num(s.parts)} parts, before merge dedup`) : undefined} />
+      <Tile label="Points stored" value={s ? compact(s.rows) : "…"} sub={s ? `${num(s.parts)} parts, before merge dedup` : undefined} />
       <Tile label="Disk" value={s ? bytes(s.disk_bytes) : "…"}
         sub={s && ratio ? `${bytes(s.uncompressed_bytes)} raw · ${ratio.toFixed(1)}× compression · ${perPoint}`
-          : s && pg ? `tables + indexes · ${perPoint}` : undefined} />
+          : undefined} />
       <Tile label="Last ingest" value={s ? agoMs(s.last_ingest) : "…"}
         sub={s ? (s.days ? `data ${fmtDay(s.first_day)} → ${fmtDay(s.last_day)} (${s.days} days)` : "no data yet") : undefined} />
     </div>

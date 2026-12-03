@@ -69,6 +69,16 @@ export function Db({ v, signed, warnAbove = 3, unit = true }: { v: number | null
 }
 
 // Mirrors ml/fiber/ranges.yaml hw_ok (ONU hardware readings considered normal).
+/** OLT ranging distance in km; amber when it disagrees with the estimated L1+L2 length (inventory or drop may be wrong). */
+export function Distance({ m, lenKm, mismatch }: { m: number | null | undefined; lenKm?: number | null; mismatch?: boolean | null }) {
+  if (m == null) return <span className="text-zinc-300" title="no ranging reading for this ONU">—</span>;
+  const km = m / 1000;
+  const title = mismatch && lenKm != null
+    ? `OLT ranging ${km.toFixed(1)} km vs ${lenKm.toFixed(1)} km estimated L1+L2: inventory or drop may be wrong`
+    : `OLT ranging ${km.toFixed(2)} km${lenKm != null ? ` · estimated L1+L2 ${lenKm.toFixed(1)} km` : ""}`;
+  return <span className={cx("tabular-nums", mismatch && "font-semibold text-amber-600")} title={title}>{km.toFixed(1)}{mismatch && " ⚠"}</span>;
+}
+
 export const HW_READINGS = [
   { key: "tx", label: "Tx", unit: "dBm", ok: [0.5, 7], digits: 2 },
   { key: "voltage", label: "Voltage", unit: "V", ok: [3.0, 3.6], digits: 2 },
